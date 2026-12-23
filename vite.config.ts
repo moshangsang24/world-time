@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
+import sites from './scripts/world-time-sites.json'
 
 /** 首屏 3D 要用到的文件；贴图与 GlobeScene.loadEarth 的第一批一致 */
 const GLOBE_FILES =
@@ -22,7 +23,7 @@ const preloadGlobe = (): Plugin => {
     transformIndexHtml: {
       order: 'post',
       handler(html, { bundle, path: page }) {
-        // 造岛页不用地球
+        // 其他页面不用地球
         if (page !== '/index.html') return html
         const files = Object.keys(bundle ?? {}).filter(file =>
           GLOBE_FILES.test(file)
@@ -62,10 +63,9 @@ export default defineConfig({
     // three.js 单独一个按需加载的包，约 500 kB（gzip 130 kB）
     chunkSizeWarningLimit: 600,
     rollupOptions: {
-      input: {
-        main: path.resolve(__dirname, 'index.html'),
-        island: path.resolve(__dirname, 'island/index.html'),
-      },
+      input: Object.fromEntries(
+        Object.entries(sites).map(([name, site]) => [name, path.resolve(__dirname, site.entry)])
+      ),
       output: {
         manualChunks: {
           'luxon': ['luxon'],

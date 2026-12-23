@@ -2,11 +2,7 @@ import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { IslandController } from './IslandController';
 import { ActionBar, InfoPanel, RainPanel, ToolPanel } from './panels';
 import { useIslandGestures } from './useIslandGestures';
-
-// 构建时用 --base=./ 的话，从 /island/ 回去要往上一级
-const HOME_URL = window.location.hostname === 'island.efunrose.com'
-  ? 'https://efunrose.com/'
-  : import.meta.env.BASE_URL === './' ? '../' : import.meta.env.BASE_URL;
+import { siteUrl } from '@utils/siteUrl';
 
 /** 底部面板占掉的高度，画面据此上移 */
 const bottomInset = (width: number, height: number): number => {
@@ -70,7 +66,6 @@ const Playground: React.FC<{
         </div>
         <div className="pointer-events-auto">
           <ActionBar
-            homeUrl={HOME_URL}
             onRandomize={() => controller.randomize()}
             onClear={() => controller.clear()}
             onSaveImage={saveImage}
@@ -147,7 +142,7 @@ export const IslandApp: React.FC = () => {
           className="absolute left-1/2 top-1/3 w-72 -translate-x-1/2 rounded-xl bg-amber-100 p-4 text-sm text-amber-900"
         >
           {error}。
-          <a href={HOME_URL} className="underline">
+          <a href={siteUrl('island', 'main')} className="underline">
             回到世界时间
           </a>
         </div>

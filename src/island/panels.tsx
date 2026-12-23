@@ -8,11 +8,13 @@ import {
   Droplet,
   Eye,
   Mountain,
+  Orbit,
   RotateCcw,
   Shovel,
   Waves,
   type LucideIcon,
 } from 'lucide-react';
+import { siteUrl } from '@utils/siteUrl';
 import type { IslandState, Tool } from './IslandController';
 
 const PANEL =
@@ -97,14 +99,12 @@ export const ToolPanel: React.FC<ToolPanelProps> = ({
 );
 
 interface ActionBarProps {
-  homeUrl: string;
   onRandomize: () => void;
   onClear: () => void;
   onSaveImage: () => void;
 }
 
 export const ActionBar: React.FC<ActionBarProps> = ({
-  homeUrl,
   onRandomize,
   onClear,
   onSaveImage,
@@ -134,7 +134,16 @@ export const ActionBar: React.FC<ActionBarProps> = ({
           </span>
         </button>
       ))}
-      <a href={homeUrl} aria-label="世界时间" title="世界时间" className={style}>
+      <a
+        href={siteUrl('island', 'chaos')}
+        aria-label="混沌实验室"
+        title="混沌实验室"
+        className={style}
+      >
+        <Orbit className="h-4 w-4" />
+        <span className="hidden lg:inline">混沌</span>
+      </a>
+      <a href={siteUrl('island', 'main')} aria-label="世界时间" title="世界时间" className={style}>
         <Clock className="h-4 w-4" />
         <span className="hidden lg:inline">世界时间</span>
       </a>

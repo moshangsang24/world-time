@@ -7,8 +7,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 const { DEPLOY_HOST, DEPLOY_PORT, DEPLOY_USER, GITHUB_SHA, CHECKSUM, ROLLBACK } = process.env
 const keyDir = process.argv[2]
-const origin = `https://${DEPLOY_HOST}`
-const islandOrigin = 'https://island.efunrose.com'
+const sites = JSON.parse(readFileSync(new URL('./world-time-sites.json', import.meta.url), 'utf8'))
+const origin = `https://${sites.main.domain}`
 const sha256 = data => createHash('sha256').update(data).digest('hex')
 
 async function download(site, path) {
@@ -42,29 +42,33 @@ async function verifySite(site, page, commit, files) {
 
 async function verify({ commit, files }) {
   if (!commit.startsWith(ROLLBACK || GITHUB_SHA)) throw new Error('Unexpected target')
-  await verifySite(origin, 'index.html', commit, files)
-  const dom = render(origin)
-  if (!dom.includes('aria-label="时间"') || !dom.includes('<canvas')) {
-    throw new Error('The time controls or visualization did not render')
+  // Older releases only have the pages that existed when they were built.
+  const active = Object.values(sites).filter(({ entry }) => !ROLLBACK || files[entry])
+  if (!files[sites.main.entry]) throw new Error('Missing home page')
+  for (const { domain, entry, control } of active) {
+    const site = `https://${domain}`
+    if (!files[entry]) throw new Error(`Missing entry: ${entry}`)
+    if (site !== origin) {
+      const path = entry.replace(/index\.html$/, '')
+      const legacy = await fetch(`${origin}/${path}?check=1`, {
+        signal: AbortSignal.timeout(12_000), redirect: 'manual',
+      })
+      if (legacy.status !== 301 || legacy.headers.get('location') !== `${site}/?check=1`) {
+        throw new Error(`Incorrect redirect for ${path}`)
+      }
+    }
+    await verifySite(site, entry, commit, files)
+    const dom = render(site)
+    if (!dom.includes('<canvas') || !dom.includes(`aria-label="${control}"`) || dom.includes('role="alert"')) {
+      throw new Error(`Rendering failed on ${site}`)
+    }
+    for (const target of active) {
+      if (target.domain !== domain && !dom.includes(`href="https://${target.domain}/"`)) {
+        throw new Error(`Missing link from ${domain} to ${target.domain}`)
+      }
+    }
   }
-  // Releases from before the island launch can still be rolled back to.
-  if (ROLLBACK && !files['island/index.html']) return
-  if (!files['island/index.html'] || !dom.includes(`href="${islandOrigin}/"`)) {
-    throw new Error('Missing island entry or navigation link')
-  }
-  const legacy = await fetch(`${origin}/island/?check=1`, {
-    signal: AbortSignal.timeout(12_000), redirect: 'manual',
-  })
-  if (legacy.status !== 301 || legacy.headers.get('location') !== `${islandOrigin}/?check=1`) {
-    throw new Error('Incorrect island redirect')
-  }
-  await verifySite(islandOrigin, 'island/index.html', commit, files)
-  const island = render(islandOrigin)
-  if (!island.includes('<canvas') || !island.includes('aria-label="工具"') ||
-      !island.includes(`href="${origin}/"`) || island.includes('role="alert"')) {
-    throw new Error('Island rendering or navigation failed')
-  }
-  console.log('Verified both rendered pages, navigation links and island redirect')
+  console.log(`Verified ${active.length} rendered sites, navigation links and redirects`)
 }
 
 let command, archive

@@ -1,0 +1,5 @@
+{
+  "main": { "domain": "efunrose.com", "entry": "index.html", "control": "时间" },
+  "island": { "domain": "island.efunrose.com", "entry": "island/index.html", "control": "工具" },
+  "chaos": { "domain": "chaos.efunrose.com", "entry": "chaos/index.html", "control": "实验" }
+}

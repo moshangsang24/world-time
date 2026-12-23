@@ -21,6 +21,11 @@ RELEASES = ROOT / 'releases'
 SHARED = ROOT / 'shared/assets'
 CURRENT = ROOT / 'current'
 MAX_SIZE = 64 * 1024 * 1024
+# Installed alongside the forced command by the administrator, outside the uploaded ZIP.
+SITES = json.loads(Path(__file__).with_name('world-time-sites.json').read_text())
+PAGES = {site['entry'] for site in SITES.values()}
+if 'index.html' not in PAGES or not all(re.fullmatch(r'(?:[a-z][a-z0-9-]*/)?index\.html', page) for page in PAGES):
+    raise ValueError('Invalid site entry path')
 
 
 def digest(data):
@@ -36,18 +41,19 @@ def unpack(payload, stage):
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         if len(archive.filelist) > 512 or sum(f.file_size for f in archive.filelist) > MAX_SIZE:
             raise ValueError('Archive too large')
-        (stage / 'assets').mkdir()
-        (stage / 'island').mkdir()
+        directories = {'assets/'} | {page.removesuffix('index.html') for page in PAGES if '/' in page}
+        for directory in directories:
+            (stage / directory).mkdir()
         for member in archive.filelist:
             name = member.filename
-            if name in ('assets/', 'island/'):
+            if name in directories:
                 continue
-            if not re.fullmatch(r'(?:island/)?index\.html|favicon\.svg|assets/[\w.-]+-[\w-]{8,}\.[\w]+', name):
+            if name not in PAGES and not re.fullmatch(r'favicon\.svg|assets/[\w.-]+-[\w-]{8,}\.[\w]+', name):
                 raise ValueError('Unexpected file in build')
             # Only create regular files, never reproduce ZIP permissions or links.
             with (stage / name).open('xb') as output:
                 output.write(archive.read(member))
-    for page in ('index.html', 'island/index.html'):
+    for page in PAGES:
         html = (stage / page).read_text()
         entries = re.findall(r'(?:src|href)="/assets/([^"/]+)"', html)
         if not any(name.endswith('.js') for name in entries) or not any(name.endswith('.css') for name in entries):
