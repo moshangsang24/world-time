@@ -7,12 +7,16 @@ import React, {
   useState,
 } from 'react';
 import { useSunPosition } from '@hooks/useSunPosition';
+import { MoonPhaseIcon } from '@components/common/MoonPhaseIcon';
+import { useMoon } from '@hooks/useMoon';
 import { useTimeStore } from '@store/timeStore';
 import { useSettingsStore } from '@store/settingsStore';
 import { useVisualizationStore } from '@store/visualizationStore';
 import type { CityTimeData } from '@/types/time';
-import { drawBaseMap } from './map2d/drawBaseMap';
+import { drawBaseMap, drawMapLines } from './map2d/drawBaseMap';
 import { drawNightShade } from './map2d/drawNightShade';
+import { buildSatelliteLayers, drawSatelliteNight } from './map2d/drawSatellite';
+import { useSatelliteImages } from './map2d/useSatelliteImages';
 import { drawOverlay } from './map2d/drawOverlay';
 import { MAP_PALETTES, MARKER_COLORS } from './map2d/palette';
 import { fitViewport, project } from './map2d/projection';
@@ -57,14 +61,21 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
     const immersive = useVisualizationStore(state => state.immersive);
     const idle = useVisualizationStore(state => state.idle);
     const { sunPosition, dayNightBoundary } = useSunPosition();
+    const { moonPosition, moonPhase } = useMoon();
+
+    const satellite = useSettingsStore(
+      state => state.mapStyle === 'satellite'
+    );
+    const images = useSatelliteImages(satellite);
 
     const palette = useMemo(() => {
+      if (satellite) return MAP_PALETTES.satellite;
       const isDark =
         theme === 'dark' ||
         (theme === 'auto' &&
           window.matchMedia('(prefers-color-scheme: dark)').matches);
       return MAP_PALETTES[isDark ? 'dark' : 'light'];
-    }, [theme]);
+    }, [theme, satellite]);
 
     // 跟随容器尺寸：窗口缩放、侧栏展开收起都会触发
     useEffect(() => {
@@ -99,6 +110,23 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
       [size]
     );
 
+    // 卫星图的白天 / 夜晚两张底图，尺寸与屏幕像素一致
+    const satelliteLayers = useMemo(() => {
+      if (!images || !size || !viewport || viewport.width === 0) return null;
+      const width = Math.round(viewport.width * size.dpr);
+      const height = Math.round(viewport.height * size.dpr);
+      const layers = buildSatelliteLayers(images, width, height);
+      if (!layers) return null;
+
+      for (const layer of [layers.day, layers.night]) {
+        const ctx = layer.getContext('2d');
+        if (!ctx) continue;
+        ctx.scale(size.dpr, size.dpr);
+        drawMapLines(ctx, { ...viewport, x: 0, y: 0 }, palette);
+      }
+      return layers;
+    }, [images, size, viewport, palette]);
+
     // 底图不随时间变化，画到离屏 canvas 上缓存，只在尺寸或主题变化时重画
     const baseLayer = useMemo(() => {
       if (!size || !viewport || size.width === 0 || size.height === 0) {
@@ -115,10 +143,20 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
       ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
       ctx.fillStyle = palette.frame;
       ctx.fillRect(0, 0, size.width, size.height);
-      drawBaseMap(ctx, viewport, palette);
+      if (satelliteLayers) {
+        ctx.drawImage(
+          satelliteLayers.day,
+          viewport.x,
+          viewport.y,
+          viewport.width,
+          viewport.height
+        );
+      } else {
+        drawBaseMap(ctx, viewport, palette);
+      }
 
       return layer;
-    }, [size, viewport, palette]);
+    }, [size, viewport, palette, satelliteLayers]);
 
     // 每次时间或选中状态变化：贴底图 → 夜面 → 标注
     useEffect(() => {
@@ -140,9 +178,15 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
       ctx.drawImage(baseLayer, 0, 0);
       ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
 
-      drawNightShade(ctx, viewport, sunPosition, palette);
+      if (satelliteLayers) {
+        drawSatelliteNight(ctx, viewport, sunPosition, satelliteLayers.night);
+      } else {
+        drawNightShade(ctx, viewport, sunPosition, palette);
+      }
       drawOverlay(ctx, viewport, {
         sunPosition,
+        moonPosition,
+        moonElongation: moonPhase.elongation,
         boundary: dayNightBoundary,
         cities,
         selectedCityId: selectedCity,
@@ -154,8 +198,11 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
       size,
       viewport,
       baseLayer,
+      satelliteLayers,
       palette,
       sunPosition,
+      moonPosition,
+      moonPhase,
       dayNightBoundary,
       cities,
       selectedCity,
@@ -245,7 +292,7 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
 
         {/* 太阳直射点 */}
         <div
-          className={`absolute top-14 right-3 bg-slate-900/75 text-white rounded-lg
+          className={`absolute bottom-3 md:bottom-auto md:top-14 right-3 bg-slate-900/75 text-white rounded-lg
                    px-3 py-2 text-xs pointer-events-none transition-opacity duration-300 ${
                      idle ? 'opacity-0' : ''
                    }`}
@@ -290,6 +337,13 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
               style={{ backgroundColor: MARKER_COLORS.sun }}
             />
             太阳直射点
+          </div>
+          <div className="flex items-center">
+            <MoonPhaseIcon
+              elongation={moonPhase.elongation}
+              className="w-3 h-3 mr-1.5"
+            />
+            月亮（{moonPhase.name}）
           </div>
           <div className="flex items-center">
             <span className="w-2.5 mr-2 border-t border-dashed border-white/70" />

@@ -7,6 +7,10 @@ export default {
   darkMode: 'class',
   theme: {
     extend: {
+      screens: {
+        // 手机横屏等很矮的窗口，与 useBreakpoint 的 isShort 一致
+        short: { raw: '(max-height: 500px)' },
+      },
       colors: {
         primary: {
           // 与 Tailwind 的 blue 色板一致；50 保留原值

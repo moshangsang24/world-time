@@ -14,9 +14,12 @@ interface TimeTapeProps {
   timeOffset: number;
   /** 基准城市的位置；没有基准城市时为 null，只画刻度 */
   location: Coordinates | null;
+  /** 矮屏用的低矮版本，不画太阳高度曲线 */
+  compact?: boolean;
 }
 
-const HEIGHT = 58;
+const FULL_HEIGHT = 58;
+const COMPACT_HEIGHT = 26;
 const HORIZON = 43;
 const SAMPLES = 241;
 
@@ -26,7 +29,9 @@ export const TimeTape: React.FC<TimeTapeProps> = ({
   now,
   timeOffset,
   location,
+  compact = false,
 }) => {
+  const height = compact ? COMPACT_HEIGHT : FULL_HEIGHT;
   const rootRef = useRef<HTMLDivElement>(null);
   const width = useElementWidth(rootRef);
   const hours = visibleHours(width);
@@ -87,11 +92,15 @@ export const TimeTape: React.FC<TimeTapeProps> = ({
       aria-valuenow={timeOffset}
       aria-valuetext={time.toFormat('M月d日 HH:mm')}
       title="左右拖动调整时间，点一下跳到那个时刻"
-      className="relative h-[90px] select-none touch-pan-y cursor-grab active:cursor-grabbing
+      style={{ height: height + 32 }}
+      className="relative select-none touch-pan-y cursor-grab active:cursor-grabbing
                  rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
       {...dragHandlers}
     >
-      <div className="absolute inset-x-0 top-2 h-[58px] rounded-lg overflow-hidden bg-slate-700">
+      <div
+        className="absolute inset-x-0 top-2 rounded-lg overflow-hidden bg-slate-700"
+        style={{ height }}
+      >
         {altitudes && <SkyStrip altitudes={altitudes} />}
       </div>
 
@@ -100,17 +109,17 @@ export const TimeTape: React.FC<TimeTapeProps> = ({
           aria-hidden
           className="absolute left-0 top-2 overflow-hidden rounded-lg"
           width={width}
-          height={HEIGHT}
+          height={height}
         >
           {/* 超出前后 24 小时、拖不到的部分压暗 */}
-          <rect width={limitLeft} height={HEIGHT} fill="rgba(0,0,0,.55)" />
+          <rect width={limitLeft} height={height} fill="rgba(0,0,0,.55)" />
           <rect
             x={limitRight}
             width={Math.max(0, width - limitRight)}
-            height={HEIGHT}
+            height={height}
             fill="rgba(0,0,0,.55)"
           />
-          {curve && (
+          {curve && !compact && (
             <>
               <line
                 x2={width}
@@ -134,7 +143,7 @@ export const TimeTape: React.FC<TimeTapeProps> = ({
                 <line
                   x1={toX(tick.position)}
                   x2={toX(tick.position)}
-                  y2={HEIGHT}
+                  y2={height}
                   stroke="rgba(255,255,255,.45)"
                 />
                 <text
@@ -158,7 +167,7 @@ export const TimeTape: React.FC<TimeTapeProps> = ({
               <text
                 key={event.time.toMillis()}
                 x={labelX}
-                y={36}
+                y={compact ? 17 : 36}
                 textAnchor="middle"
                 className="fill-white text-[11px]"
                 stroke="rgba(0,0,0,.45)"
@@ -179,16 +188,16 @@ export const TimeTape: React.FC<TimeTapeProps> = ({
         return (
           <React.Fragment key={tick.toMillis()}>
             <span
-              className={`absolute top-[69px] w-px bg-gray-400 dark:bg-gray-500 ${
+              className={`absolute w-px bg-gray-400 dark:bg-gray-500 ${
                 major ? 'h-1.5' : 'h-1'
               }`}
-              style={{ left: x }}
+              style={{ left: x, top: height + 11 }}
             />
             {major && x > 16 && x < width - 16 && (
               <span
-                className="absolute top-[76px] -translate-x-1/2 text-[11px] leading-[14px]
+                className="absolute -translate-x-1/2 text-[11px] leading-[14px]
                            tabular-nums text-gray-500 dark:text-gray-400"
-                style={{ left: x }}
+                style={{ left: x, top: height + 18 }}
               >
                 {tick.toFormat('HH:mm')}
               </span>
@@ -200,8 +209,8 @@ export const TimeTape: React.FC<TimeTapeProps> = ({
       {/* 现在 */}
       {Math.abs(hoursFrom(now)) > 0.02 && nowX > 14 && nowX < width - 14 && (
         <span
-          className="absolute top-2 h-[58px] w-0.5 -translate-x-1/2 bg-emerald-400"
-          style={{ left: nowX }}
+          className="absolute top-2 w-0.5 -translate-x-1/2 bg-emerald-400"
+          style={{ left: nowX, height }}
         >
           <span
             className="absolute top-0 left-1/2 -translate-x-1/2 px-1.5 rounded
@@ -213,7 +222,10 @@ export const TimeTape: React.FC<TimeTapeProps> = ({
       )}
 
       {/* 指针 */}
-      <span className="absolute left-1/2 top-0 -translate-x-1/2 h-[72px] flex flex-col items-center pointer-events-none">
+      <span
+        className="absolute left-1/2 top-0 -translate-x-1/2 flex flex-col items-center pointer-events-none"
+        style={{ height: height + 14 }}
+      >
         <span className="border-x-[7px] border-t-[8px] border-x-transparent border-t-gray-900 dark:border-t-white" />
         <span className="flex-1 w-[3px] -mt-px rounded-b bg-white shadow-[0_0_0_1px_rgba(0,0,0,.45)]" />
       </span>

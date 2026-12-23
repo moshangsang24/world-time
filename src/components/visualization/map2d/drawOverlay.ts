@@ -1,11 +1,18 @@
 import type { DateTime } from 'luxon';
-import type { DayNightBoundary, SunPosition } from '@/types/geography';
+import type {
+  DayNightBoundary,
+  MoonPosition,
+  SunPosition,
+} from '@/types/geography';
+import { moonLitPath } from '@utils/moonCalculations';
 import type { CityTimeData } from '@/types/time';
 import { MARKER_COLORS, type MapPalette } from './palette';
 import { project, type MapPoint, type MapViewport } from './projection';
 
 export interface OverlayOptions {
   sunPosition: SunPosition;
+  moonPosition: MoonPosition;
+  moonElongation: number;
   boundary: DayNightBoundary;
   cities: CityTimeData[];
   selectedCityId: string | null;
@@ -83,6 +90,29 @@ const drawSun = (
   ctx.stroke();
 };
 
+/** 月相图标画在月球正下方的地点 */
+const drawMoon = (
+  ctx: CanvasRenderingContext2D,
+  viewport: MapViewport,
+  { moonPosition, moonElongation }: OverlayOptions
+) => {
+  const { x, y } = project(
+    moonPosition.declination,
+    moonPosition.longitude,
+    viewport
+  );
+
+  ctx.beginPath();
+  ctx.arc(x, y, 8, 0, 2 * Math.PI);
+  ctx.fillStyle = '#2b3548';
+  ctx.fill();
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fill(new Path2D(moonLitPath(x, y, 8, moonElongation)));
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.9)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+};
+
 /** 底部刻度：每 30° 经线的地方平时（UTC + 经度 / 15 小时） */
 const drawHourScale = (
   ctx: CanvasRenderingContext2D,
@@ -154,8 +184,9 @@ const placeLabel = (
   point: MapPoint,
   textWidth: number,
   occupied: Box[],
-  viewport: MapViewport
-): Box => {
+  viewport: MapViewport,
+  required: boolean
+): Box | null => {
   const gap = 9;
   const half = textWidth / 2;
   const candidates: Box[] = [
@@ -181,7 +212,8 @@ const placeLabel = (
     box.bottom <= maxY &&
     !occupied.some(other => overlaps(box, other));
 
-  return candidates.find(fits) ?? candidates[0];
+  // 放不下就不画文字，只有基准城市和选中城市一定要显示
+  return candidates.find(fits) ?? (required ? candidates[0] : null);
 };
 
 const drawCities = (
@@ -222,8 +254,14 @@ const drawCities = (
   const labels = ordered.map(city => {
     const point = points.get(city.id)!;
     const text = `${city.name} ${city.currentTime.toFormat('HH:mm')}`;
-    const box = placeLabel(point, ctx.measureText(text).width, occupied, viewport);
-    occupied.push(box);
+    const box = placeLabel(
+      point,
+      ctx.measureText(text).width,
+      occupied,
+      viewport,
+      priority(city) > 0
+    );
+    if (box) occupied.push(box);
     return { city, point, text, box };
   });
 
@@ -236,6 +274,7 @@ const drawCities = (
       city.id === selectedCityId,
       city.id === baseCityId
     );
+    if (!box) continue;
 
     ctx.font = LABEL_FONT;
     ctx.strokeStyle = MARKER_COLORS.labelHalo;
@@ -259,6 +298,7 @@ export const drawOverlay = (
 
   drawTerminator(ctx, viewport, options.boundary, options.palette);
   drawSun(ctx, viewport, options.sunPosition);
+  drawMoon(ctx, viewport, options);
   drawHourScale(ctx, viewport, options.utcTime);
   drawCities(ctx, viewport, options);
 

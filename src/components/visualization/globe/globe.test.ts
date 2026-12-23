@@ -12,6 +12,9 @@ import {
   eclipticFrame,
   interpolateSun,
   isOccluded,
+  lunarFrame,
+  moonDirection,
+  moonVisibility,
   sunDirection,
   viewQuaternion,
 } from './astronomy';
@@ -91,6 +94,48 @@ describe('太空视角坐标系', () => {
       expect(result.azimuth).toBeCloseTo(angles.azimuth, 6);
       expect(result.elevation).toBeCloseTo(angles.elevation, 6);
     }
+  });
+});
+
+describe('月球', () => {
+  it('月球视角的坐标系正交，X 轴指向月球，北方朝上', () => {
+    const moon = {
+      declination: 27.3,
+      longitude: -22.6,
+      rightAscension: 92,
+      distanceKm: 357156,
+    };
+    const { x, y, z } = lunarFrame(moon);
+    const { latitude, longitude } = CoordinateUtils.vector3ToLatLng(x);
+
+    expect(latitude).toBeCloseTo(27.3, 5);
+    expect(longitude).toBeCloseTo(-22.6, 5);
+    expect(x.dot(y)).toBeCloseTo(0, 6);
+    expect(new Vector3().crossVectors(x, y).dot(z)).toBeCloseTo(1, 6);
+    expect(y.y).toBeGreaterThan(0.8);
+  });
+
+  it('看月亮的正面就是朝向地球的一面', () => {
+    const moon = {
+      declination: -12,
+      longitude: 70,
+      rightAscension: 0,
+      distanceKm: 384400,
+    };
+    const { x, y, z } = lunarFrame(moon);
+    const facing = anglesToDirection(
+      { azimuth: 0, elevation: 0 },
+      { x: x.clone().negate(), y, z: z.clone().negate() }
+    );
+    // 镜头相对月球的方向应指回地心
+    expect(facing.dot(moonDirection(moon))).toBeCloseTo(-1, 6);
+  });
+
+  it('挡在地球前面时隐藏，在旁边或背后时显示', () => {
+    const camera = new Vector3(5, 0, 0);
+    expect(moonVisibility(new Vector3(1.95, 0, 0), camera)).toBe(0);
+    expect(moonVisibility(new Vector3(0, 0, 1.95), camera)).toBe(1);
+    expect(moonVisibility(new Vector3(-1.95, 0, 0), camera)).toBe(1);
   });
 });
 

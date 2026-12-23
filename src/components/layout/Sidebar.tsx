@@ -16,7 +16,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggle,
 }) => {
   const [currentView, setCurrentView] = useState<SidebarView>('worldclock');
-  const { isMd } = useBreakpoint();
+  const { isMd: isWide, isShort } = useBreakpoint();
+  const isMd = isWide && !isShort;
 
   const handleViewChange = useCallback((view: SidebarView) => {
     setCurrentView(view);
@@ -26,7 +27,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   }, [isMd, isOpen, onToggle]);
 
-  const sidebarWidth = isMd ? '380px' : '100%';
+  const sidebarWidth = isMd ? '380px' : 'min(100%, 420px)';
 
   return (
     <>
@@ -86,6 +87,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {!isMd && (
             <button
               onClick={onToggle}
+              aria-label="关闭城市列表"
               className="p-2 rounded-md text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
             >
               <X className="w-5 h-5" />
@@ -106,6 +108,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {isMd && (
         <button
           onClick={onToggle}
+          aria-label={isOpen ? '收起侧栏' : '展开侧栏'}
           className={`
             fixed top-1/2 -translate-y-1/2 z-30 bg-white dark:bg-gray-800 
             border border-gray-200 dark:border-gray-600 rounded-r-md shadow-lg
@@ -125,7 +128,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {!isMd && !isOpen && (
         <button
           onClick={onToggle}
-          className="fixed top-20 left-4 z-30 bg-primary-500 text-white rounded-full p-3 shadow-lg 
+          aria-label="打开城市列表"
+          className="fixed top-20 left-4 short:top-14 short:left-3 short:p-2 z-30 bg-primary-500 text-white rounded-full p-3 shadow-lg 
                    hover:bg-primary-600 transition-colors duration-200"
         >
           <Globe2 className="w-6 h-6" />

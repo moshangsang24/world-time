@@ -228,6 +228,56 @@ describe('timeStore 日期偏移与播放', () => {
     expect(useTimeStore.getState().timeOffset).toBe(0);
   });
 
+  it('移动到任意时刻：拆成天数和分钟数，两者相加仍是那个时刻', () => {
+    const target = DateTime.fromISO('2027-03-22T11:28:00Z');
+    useTimeStore.getState().moveToTime(target.toMillis());
+
+    const { baseTime, dayOffset, timeOffset, anchorTime, isRealTime } =
+      useTimeStore.getState();
+    expect(baseTime.toMillis()).toBe(target.toMillis());
+    expect(isRealTime).toBe(false);
+    // 按小时的时间条只接受 ±24 小时，这里应在 ±12 小时多一点以内
+    expect(Math.abs(timeOffset)).toBeLessThanOrEqual(780);
+    expect(
+      anchorTime!
+        .plus({ days: dayOffset })
+        .plus({ minutes: timeOffset })
+        .toMillis()
+    ).toBe(target.toMillis());
+
+    // 之后按分钟微调不跳变
+    useTimeStore.getState().setTimeOffset(timeOffset + 1);
+    expect(useTimeStore.getState().baseTime.toMillis()).toBe(
+      target.toMillis() + 60_000
+    );
+  });
+
+  it('连续移动时时刻单调前进，超出前后半年会停在边界', () => {
+    const start = useTimeStore.getState().baseTime.toMillis();
+    let previous = start;
+    for (let hour = 1; hour <= 24 * 150; hour += 7) {
+      useTimeStore.getState().moveToTime(start + hour * 3_600_000);
+      const current = useTimeStore.getState().baseTime.toMillis();
+      expect(current - previous).toBeGreaterThan(0);
+      previous = current;
+    }
+    useTimeStore.getState().moveToTime(start + 400 * 86_400_000);
+    expect(useTimeStore.getState().dayOffset).toBe(183);
+    expect(useTimeStore.getState().timeOffset).toBe(0);
+  });
+
+  it('按月播放：每秒 1 天，不受 24 小时限制', () => {
+    const start = useTimeStore.getState().baseTime.toMillis();
+    useTimeStore.getState().startPlayback(1440, 'month');
+    vi.advanceTimersByTime(30_000);
+
+    const days =
+      (useTimeStore.getState().baseTime.toMillis() - start) / 86_400_000;
+    expect(days).toBeCloseTo(30, 1);
+    expect(useTimeStore.getState().isPlaying).toBe(true);
+    useTimeStore.getState().stopPlayback();
+  });
+
   it('可以指定播放速度', () => {
     useTimeStore.getState().startPlayback(180);
     vi.advanceTimersByTime(2000);

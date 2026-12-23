@@ -19,7 +19,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
-  const { isMd } = useBreakpoint();
+  const { isMd: isWide, isShort } = useBreakpoint();
+  // 手机横屏虽然宽，但放不下常驻侧栏
+  const isMd = isWide && !isShort;
   const immersive = useVisualizationStore(state => state.immersive);
   const idle = useVisualizationStore(state => state.idle);
 
@@ -143,6 +145,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
                   <li>赤道外的刻度环是太阳时，12 点永远朝向太阳；橙色指针是基准城市</li>
                   <li>太阳时和钟表时间通常不同，差值来自时区取整、夏令时和均时差</li>
                   <li>地面视角：地球不动，看晨昏线移动</li>
+                  <li>看月亮：凑近看当前的月相，可拖动看背面；从月亮看：站在月亮上看地球</li>
+                  <li>月亮的方向、大小和明暗是真实的，距离缩短了；标签里的图标是从地球看到的月相</li>
                   <li>太空视角：太阳固定在左侧，看地球绕倾斜的地轴自转</li>
                 </ul>
               </div>
@@ -154,8 +158,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
                   <li>暂停后：以暂停那一刻为起点，可查看前后24小时</li>
                   <li>天色带：底色是基准城市当时的天色，左右拖动调时间，点一下跳到那个时刻</li>
                   <li>播放：走到 24 小时后，旁边的按钮切换速度</li>
+                  <li>看月亮时改为按月：每格一天，滚轮和方向键每次 1 小时，按住 Shift 为 1 天；可在新月、上弦、满月、下弦之间跳转</li>
                   <li>对比城市：每个城市一行，同一竖线是同一时刻</li>
-                  <li>点日期展开全年昼长：保持钟点不变，换到前后半年内的另一天</li>
+                  <li>点日期展开全年昼长：保持钟点不变，换到前后半年内的另一天；下方圆点是满月（亮）和新月（暗）</li>
                 </ul>
               </div>
             </div>

@@ -3,6 +3,7 @@ import React, {
   lazy,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -14,6 +15,8 @@ import { useSunPosition } from '@hooks/useSunPosition';
 import { useScrollControl } from '@hooks/useScrollControl';
 import { LoadingSpinner } from '@components/common/LoadingSpinner';
 import { SunPositionCalculator } from '@utils/sunCalculations';
+import { MoonPhaseIcon } from '@components/common/MoonPhaseIcon';
+import { MoonCalculator } from '@utils/moonCalculations';
 import type { CityTimeData } from '@/types/time';
 import type { SunPosition } from '@/types/geography';
 import { WorldMap2D, type WorldMap2DHandle } from './WorldMap2D';
@@ -139,6 +142,43 @@ const describeSolarTime = (city: CityTimeData, sun: SunPosition): string => {
   return `太阳时比钟表${minutes > 0 ? '快' : '慢'} ${amount}`;
 };
 
+/** 选中城市当天的月相和月出月落 */
+const CityMoon: React.FC<{ city: CityTimeData }> = ({ city }) => {
+  const { currentTime, latitude, longitude } = city;
+  const phase = useMemo(
+    () => MoonCalculator.calculatePhase(currentTime),
+    [currentTime]
+  );
+
+  const day = currentTime.toISODate();
+  const { rise, set } = useMemo(
+    () => MoonCalculator.moonTimesFor(currentTime, latitude, longitude),
+    // 同一天内不变
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [day, currentTime.zoneName, latitude, longitude]
+  );
+  // 月亮每天晚约 50 分钟，有的日子没有月出或没有月落
+  const events = [
+    { label: '月出', time: rise },
+    { label: '月落', time: set },
+  ]
+    .filter(event => event.time !== null)
+    .sort((a, b) => a.time!.toMillis() - b.time!.toMillis())
+    .map(event => `${event.label} ${event.time!.toFormat('HH:mm')}`);
+
+  return (
+    <div className="flex items-start gap-1.5 mt-1.5 text-xs text-slate-200">
+      <MoonPhaseIcon elongation={phase.elongation} />
+      <div>
+        {phase.name} {Math.round(phase.fraction * 100)}%
+        {events.length > 0 && (
+          <div className="text-gray-400">{events.join(' · ')}</div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
   className = '',
 }) => {
@@ -150,6 +190,9 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
   const setGlobeMode = useVisualizationStore(state => state.setGlobeMode);
   const preferredView = useSettingsStore(state => state.preferredView);
   const setPreferredView = useSettingsStore(state => state.setPreferredView);
+
+  const mapStyle = useSettingsStore(state => state.mapStyle);
+  const setMapStyle = useSettingsStore(state => state.setMapStyle);
 
   // 3D 出错时本次退回 2D，不改用户保存的选择
   const [globeError, setGlobeError] = useState<string | null>(null);
@@ -173,18 +216,30 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
     (next: '3d' | '2d') => {
       setGlobeError(null);
       setPreferredView(next);
+      // 地图只能由地球摊平，先离开"看月亮"
+      if (next === '2d' && globeMode === 'moon') setGlobeMode('earth');
     },
-    [setPreferredView]
+    [setPreferredView, globeMode, setGlobeMode]
   );
 
   const captureMap = useCallback(() => mapRef.current?.capture() ?? null, []);
+
+  // 3D 出错退回 2D 时也要离开"看月亮"，否则时间条仍是按月的
+  useEffect(() => {
+    if (view === '2d' && globeMode === 'moon') setGlobeMode('earth');
+  }, [view, globeMode, setGlobeMode]);
 
   const city = cities.find(item => item.id === selectedCity);
 
   return (
     <div
       ref={containerRef}
-      className={`relative w-full h-full bg-slate-200 dark:bg-slate-950 ${className}`}
+      // 底色与 2D 地图的留边一致，变形动画会透出它
+      className={`relative w-full h-full ${
+        mapStyle === 'satellite'
+          ? 'bg-[#02040b]'
+          : 'bg-slate-200 dark:bg-slate-950'
+      } ${className}`}
     >
       {/* 切换时两者短暂并存：2D 地图提供画面，地球从它的位置卷起来 */}
       {transition.mapMounted && (
@@ -251,19 +306,34 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
               { value: '2d', label: '2D' },
             ]}
           />
-          {view === '3d' && (
-            <div className="lg:absolute lg:left-full lg:top-0 lg:ml-2">
+          <div
+            className="lg:absolute lg:left-full lg:top-0 lg:ml-2
+                       short:absolute short:left-full short:top-0 short:ml-2"
+          >
+            {view === '3d' ? (
               <Toggle
                 label="3D 视角"
                 value={globeMode}
                 onChange={setGlobeMode}
                 options={[
-                  { value: 'earth', label: '地面视角' },
-                  { value: 'space', label: '太空视角' },
+                  { value: 'earth', label: '地面' },
+                  { value: 'space', label: '太空' },
+                  { value: 'moon', label: '看月亮' },
+                  { value: 'from-moon', label: '从月亮看' },
                 ]}
               />
-            </div>
-          )}
+            ) : (
+              <Toggle
+                label="地图样式"
+                value={mapStyle}
+                onChange={setMapStyle}
+                options={[
+                  { value: 'satellite', label: '卫星图' },
+                  { value: 'simple', label: '简洁' },
+                ]}
+              />
+            )}
+          </div>
         </div>
         {transition.pending && <PendingHint />}
         {globeError && (
@@ -290,7 +360,7 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
                       rounded-lg p-3 pointer-events-none z-10 max-w-xs ${
                         immersive
                           ? 'top-24 md:top-3'
-                          : 'bottom-3 md:bottom-auto md:top-3'
+                          : 'bottom-3 md:bottom-auto md:top-3 short:left-16'
                       } ${fade}`}
         >
           <h3 className="font-bold text-sm">{city.name}</h3>
@@ -307,6 +377,7 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
           <p className="text-xs text-amber-200/90 mt-1">
             {describeSolarTime(city, sunPosition)}
           </p>
+          <CityMoon city={city} />
           <p className="hidden md:block text-xs text-gray-400 mt-1">
             {city.latitude.toFixed(2)}°, {city.longitude.toFixed(2)}°
           </p>

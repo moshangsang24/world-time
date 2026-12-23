@@ -21,7 +21,10 @@ interface TimeActions {
   // 时间控制
   setTimeOffset: (offset: number) => void;
   setDayOffset: (days: number) => void;
-  startPlayback: (minutesPerSecond?: number) => void;
+  /** 移动到任意时刻（毫秒），限制在前后半年内；看月亮时按天、按月移动用它 */
+  moveToTime: (millis: number) => void;
+  /** day 播放到 24 小时后；month 播放到可调范围的末尾 */
+  startPlayback: (minutesPerSecond?: number, span?: 'day' | 'month') => void;
   stopPlayback: () => void;
   resetToRealTime: () => void;
   toggleRealTime: () => void;
@@ -186,6 +189,24 @@ export const useTimeStore = create<TimeStore>()(
           get().updateCityTimes();
         };
 
+        // 把任意时刻拆成"整天数 + 分钟数"，回到按小时的时间条时偏移仍然有效
+        const moveToMillis = (millis: number) => {
+          const anchor = get().anchorTime ?? nowInBaseZone();
+          const limit = TIME_CONSTANTS.MAX_DAY_OFFSET;
+          const target = DateTime.fromMillis(
+            Math.max(
+              anchor.minus({ days: limit }).toMillis(),
+              Math.min(anchor.plus({ days: limit }).toMillis(), millis)
+            ),
+            { zone: anchor.zone }
+          );
+          const days = Math.round(target.diff(anchor, 'days').days);
+          const minutes = Math.round(
+            target.diff(anchor.plus({ days }), 'minutes').minutes
+          );
+          moveTo(days, minutes);
+        };
+
         const clampTimeOffset = (offset: number) => {
           const limit = TIME_CONSTANTS.MINUTES_PER_DAY;
           return Math.max(-limit, Math.min(limit, offset));
@@ -224,12 +245,39 @@ export const useTimeStore = create<TimeStore>()(
             moveTo(dayOffset, get().timeOffset);
           },
 
+          moveToTime: (millis: number) => {
+            get().stopPlayback();
+            moveToMillis(millis);
+          },
+
           // 从当前偏移开始匀速前进到 +24 小时；已在终点时从 0 重新开始。
           // 任何手动调时间都会停止播放。
           startPlayback: (
-            minutesPerSecond = TIME_CONSTANTS.PLAYBACK_MINUTES_PER_SECOND
+            minutesPerSecond = TIME_CONSTANTS.PLAYBACK_MINUTES_PER_SECOND,
+            span = 'day'
           ) => {
             if (get().isPlaying) return;
+
+            if (span === 'month') {
+              const anchor = get().anchorTime ?? nowInBaseZone();
+              const end = anchor
+                .plus({ days: TIME_CONSTANTS.MAX_DAY_OFFSET })
+                .toMillis();
+              const current = get().baseTime.toMillis();
+              const from = current >= end - 60_000 ? anchor.toMillis() : current;
+              const began = Date.now();
+
+              moveToMillis(from);
+              set({ isPlaying: true });
+              playbackInterval = setInterval(() => {
+                const millis =
+                  from + (Date.now() - began) * minutesPerSecond * 60;
+                moveToMillis(millis);
+                if (millis >= end) get().stopPlayback();
+              }, PLAYBACK_INTERVAL);
+              return;
+            }
+
             const limit = TIME_CONSTANTS.MINUTES_PER_DAY;
             const startOffset =
               get().timeOffset >= limit ? 0 : get().timeOffset;

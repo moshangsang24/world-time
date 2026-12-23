@@ -22,12 +22,12 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 
-                     px-4 py-3 flex items-center justify-between">
+                     px-4 py-3 short:py-0.5 flex items-center justify-between">
       {/* 左侧 - 标题和状态 */}
       <div className="flex items-center space-x-4">
         <div className="flex items-center space-x-2">
           <Globe className="w-6 h-6 text-primary-500" />
-          <h1 className="text-xl font-bold text-gray-900 dark:text-white">
+          <h1 className="text-xl short:text-base font-bold text-gray-900 dark:text-white">
             世界时间可视化
           </h1>
         </div>

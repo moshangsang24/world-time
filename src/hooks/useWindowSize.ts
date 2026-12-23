@@ -15,12 +15,12 @@ export const useWindowSize = () => {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    const handleResize = PerformanceUtils.throttle(() => {
+    const handleResize = PerformanceUtils.rafThrottle(() => {
       setWindowSize({
         width: window.innerWidth,
         height: window.innerHeight,
       });
-    }, 100);
+    });
 
     window.addEventListener('resize', handleResize);
     
@@ -40,6 +40,9 @@ interface BreakpointOptions {
   '2xl'?: number;
 }
 
+/** 矮于此高度（手机横屏）时改用紧凑布局；与 tailwind 的 short 断点一致 */
+const SHORT_HEIGHT = 500;
+
 const defaultBreakpoints: Required<BreakpointOptions> = {
   sm: 640,
   md: 768,
@@ -49,7 +52,7 @@ const defaultBreakpoints: Required<BreakpointOptions> = {
 };
 
 export const useBreakpoint = (breakpoints: BreakpointOptions = {}) => {
-  const { width } = useWindowSize();
+  const { width, height } = useWindowSize();
   const bp = { ...defaultBreakpoints, ...breakpoints };
 
   const isSm = width >= bp.sm;
@@ -63,6 +66,7 @@ export const useBreakpoint = (breakpoints: BreakpointOptions = {}) => {
   return {
     width,
     current,
+    isShort: height <= SHORT_HEIGHT,
     isSm,
     isMd,
     isLg,

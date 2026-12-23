@@ -3,6 +3,7 @@ import type { DateTime } from 'luxon';
 import { TIME_CONSTANTS } from '@data/constants';
 import { useElementWidth } from '@hooks/useElementWidth';
 import { SunPositionCalculator } from '@utils/sunCalculations';
+import { MoonCalculator } from '@utils/moonCalculations';
 import { MathUtils } from '@utils/mathUtils';
 import { formatDayLength } from './timelineMath';
 
@@ -16,12 +17,16 @@ interface YearBandProps {
 }
 
 const HEIGHT = 46;
+/** 新月、满月圆点所在的行 */
+const MOON_Y = 54;
+const TOTAL_HEIGHT = 78;
 const LIMIT = TIME_CONSTANTS.MAX_DAY_OFFSET;
 /** 离节气这么近（像素）时吸附过去；点击比拖动更宽松，方便点中文字 */
 const DRAG_SNAP = 4;
 const TAP_SNAP = 14;
+const MOON_SNAP = 9;
 /** 昼长标签从指针向外占的宽度（像素，略微取大） */
-const CHIP_REACH = 175;
+const CHIP_REACH = 215;
 
 /** 前后半年的昼长曲线，拖动换日期 */
 export const YearBand: React.FC<YearBandProps> = ({
@@ -36,10 +41,21 @@ export const YearBand: React.FC<YearBandProps> = ({
   const toX = (days: number) => ((days + LIMIT) / (LIMIT * 2)) * width;
 
   const dayKey = today.toISODate();
-  const { marks, months, lengths } = useMemo(() => {
+  const { marks, moons, months, lengths } = useMemo(() => {
     const noon = today.set({ hour: 12, minute: 0, second: 0, millisecond: 0 });
     const first = noon.minus({ days: LIMIT }).startOf('month');
     return {
+      moons: MoonCalculator.findPhases(
+        noon.minus({ days: LIMIT }),
+        LIMIT * 2
+      ).map(({ id, label, time }) => ({
+        id,
+        label,
+        // 按当地日历算是哪一天
+        days: Math.round(
+          time.startOf('day').diff(noon.startOf('day'), 'days').days
+        ),
+      })),
       marks: SunPositionCalculator.findSeasonMarks(noon, LIMIT),
       months: Array.from({ length: 14 }, (_, index) => {
         const start = first.plus({ months: index });
@@ -80,11 +96,14 @@ export const YearBand: React.FC<YearBandProps> = ({
     )
     .join('');
 
-  const moveTo = (clientX: number, snap: number) => {
+  /** onMoonRow：点在月相圆点那一行，只吸附月相 */
+  const moveTo = (clientX: number, snap: number, onMoonRow = false) => {
     const rect = rootRef.current?.getBoundingClientRect();
     if (!rect || width === 0) return;
     const x = clientX - rect.left;
-    const mark = marks.find(({ days }) => Math.abs(toX(days) - x) <= snap);
+    const mark = (onMoonRow ? moons : marks)
+      .filter(({ days }) => Math.abs(toX(days) - x) <= snap)
+      .sort((a, b) => Math.abs(toX(a.days) - x) - Math.abs(toX(b.days) - x))[0];
     const days = mark
       ? mark.days
       : Math.round((x / width) * LIMIT * 2 - LIMIT);
@@ -95,6 +114,7 @@ export const YearBand: React.FC<YearBandProps> = ({
   // 昼长标签放在指针更宽敞的一侧：1 为右，-1 为左
   const chipSide = currentX > width / 2 + 1 ? -1 : 1;
   const date = today.plus({ days: dayOffset });
+  const moonLabel = moons.find(moon => moon.days === dayOffset)?.label;
   const lengthText = lengths ? formatDayLength(lengths[dayOffset + LIMIT]) : null;
 
   return (
@@ -107,7 +127,8 @@ export const YearBand: React.FC<YearBandProps> = ({
       aria-valuemax={LIMIT}
       aria-valuenow={dayOffset}
       aria-valuetext={`${date.toFormat('yyyy年M月d日')}${lengthText ? `，${lengthText}` : ''}`}
-      className="relative h-[64px] select-none touch-pan-y cursor-pointer rounded-lg outline-none
+      style={{ height: TOTAL_HEIGHT }}
+      className="relative select-none touch-pan-y cursor-pointer rounded-lg outline-none
                  focus-visible:ring-2 focus-visible:ring-primary-500"
       onPointerDown={event => {
         if (event.button !== 0) return;
@@ -123,7 +144,14 @@ export const YearBand: React.FC<YearBandProps> = ({
       }}
       onPointerUp={event => {
         if (pointer.current && !pointer.current.moved) {
-          moveTo(event.clientX, TAP_SNAP);
+          const y =
+            event.clientY - event.currentTarget.getBoundingClientRect().top;
+          const onMoonRow = y > HEIGHT && y < MOON_Y + 8;
+          moveTo(
+            event.clientX,
+            onMoonRow ? MOON_SNAP : TAP_SNAP,
+            onMoonRow
+          );
         }
         pointer.current = null;
       }}
@@ -141,7 +169,7 @@ export const YearBand: React.FC<YearBandProps> = ({
       }}
     >
       {width > 0 && (
-        <svg aria-hidden width={width} height={64} className="block overflow-hidden">
+        <svg aria-hidden width={width} height={TOTAL_HEIGHT} className="block overflow-hidden">
           <defs>
             <clipPath id="year-band-clip">
               <rect width={width} height={HEIGHT} rx={8} />
@@ -187,7 +215,7 @@ export const YearBand: React.FC<YearBandProps> = ({
               <text
                 key={`${month}-${from}`}
                 x={x}
-                y={60}
+                y={74}
                 textAnchor="middle"
                 className="text-[11px] fill-gray-500 dark:fill-gray-400"
               >
@@ -195,6 +223,24 @@ export const YearBand: React.FC<YearBandProps> = ({
               </text>
             );
           })}
+          {moons.map(({ id, label, days }) => (
+            <circle
+              key={`${id}-${days}`}
+              cx={toX(days)}
+              cy={MOON_Y}
+              r={width < 480 ? 3 : 4}
+              strokeWidth={1.2}
+              className={
+                id === 'full'
+                  ? 'fill-amber-100 stroke-gray-400 dark:fill-slate-100 dark:stroke-slate-100'
+                  : 'fill-gray-600 stroke-gray-600 dark:fill-slate-900 dark:stroke-slate-400'
+              }
+            >
+              <title>
+                {label} {today.plus({ days }).toFormat('M月d日')}
+              </title>
+            </circle>
+          ))}
           {marks.map(({ id, label, days }) => {
             const y = toY(days);
             // 文字给指针和昼长标签让位：贴着指针的挪到另一侧，被标签盖住的不画
@@ -240,6 +286,7 @@ export const YearBand: React.FC<YearBandProps> = ({
                       bg-black/75 ${chipSide < 0 ? 'right-3' : 'left-3'}`}
         >
           {date.toFormat('M/d')}
+          {moonLabel && ` · ${moonLabel}`}
           {lengthText && ` · ${lengthText}`}
         </span>
       </span>

@@ -11,7 +11,10 @@ export interface MapPalette {
   terminator: string;
 }
 
-export const MAP_PALETTES: Record<'light' | 'dark', MapPalette> = {
+export const MAP_PALETTES: Record<
+  'light' | 'dark' | 'satellite',
+  MapPalette
+> = {
   light: {
     frame: '#e2e8f0',
     ocean: '#b9d7ec',
@@ -35,6 +38,19 @@ export const MAP_PALETTES: Record<'light' | 'dark', MapPalette> = {
     nightColor: [2, 6, 23],
     nightMaxAlpha: 0.72,
     terminator: 'rgba(255, 255, 255, 0.4)',
+  },
+  // 影像加载前先用这套深色矢量底图；留边与 3D 的太空背景同色
+  satellite: {
+    frame: '#02040b',
+    ocean: '#0f2a4a',
+    land: '#4a5a45',
+    coastline: 'rgba(226, 232, 240, 0.25)',
+    border: 'rgba(255, 255, 255, 0.2)',
+    graticule: 'rgba(255, 255, 255, 0.06)',
+    equator: 'rgba(255, 255, 255, 0.14)',
+    nightColor: [2, 6, 23],
+    nightMaxAlpha: 0.78,
+    terminator: 'rgba(255, 255, 255, 0.35)',
   },
 };
 

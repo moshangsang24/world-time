@@ -45,17 +45,20 @@ main.tsx → App → MainLayout
   - `drawBaseMap.ts`：海洋、陆地、国界、经纬网。结果缓存在离屏 canvas，只在尺寸或主题变化时重画。跨 ±180° 的多边形用 `traceRing` 展开后平移补画，不要用断开折线的方式画闭合环。
   - `drawNightShade.ts`：按 1° 网格逐格算太阳高度角着色（含曙暮光渐变），再平滑放大。
   - `drawOverlay.ts`：晨昏线、太阳直射点、底部地方平时刻度、城市点与防重叠标签。
-  - `palette.ts`：浅色 / 深色两套底图配色。
+  - `palette.ts`：浅色 / 深色 / 卫星三套配色。
+  - `drawSatellite.ts`：卫星图样式（`settingsStore.mapStyle`，默认 `satellite`）。按屏幕像素预生成白天、夜晚两张底图，每次重绘用 1° 网格当遮罩合成。明暗公式与 `globe/earthMaterial.ts` 相同，**要一起改**，否则变形动画会变色。素材由 `useSatelliteImages.ts` 加载，没到或失败时用矢量底图。
 - **`Globe3D`**（`components/visualization/globe/`）：
   - `Globe3D.tsx`：React 外壳，渲染城市标记的 HTML，把状态推给场景。
   - `GlobeScene.ts`：three.js 场景类，**按需重绘**（改状态后调 `invalidate()`，没有动画时不排帧）。
   - **场景坐标固定在地球上**，地球不自转；动的是太阳方向、星空、时刻环和太空视角的相机。坐标与昼夜计算都在 `astronomy.ts`（纯函数，有测试）。
   - 着色器里的 `sinAltitude` 必须与 `SunPositionCalculator.altitudeAt` 一致，光照向量不要混用视图空间法线。
   - `labelLayout.ts`：标签避让（纯函数）；`sceneObjects.ts`：星空、时刻环、指针、地轴；`earthMaterial.ts`：着色器；`useGlobeGestures.ts`：拖动、捏合、点击、双击、`Ctrl`+滚轮。
+  - 月球：`moonMaterial.ts` 的 `MOON_DISTANCE` 是缩短后的画面距离；转到镜头和地球之间时由 `moonVisibility` 淡出。`GlobeMode` 的 `from-moon` 是从月球看地球，`moon` 是绕着月球看月球：此时月球推远到 `MOON_FOCUS_DISTANCE`、镜头围着 `target`（不再是地心）转，高清月面和坡度贴图也在这时才加载。切到 2D 前要先退出 `moon`。
   - 出错（无 WebGL、贴图失败、上下文丢失）由 `EarthVisualization` 退回 2D，不改 `preferredView`。
 - **时间控制条**（`components/time/timeline/`）：
   - 指针固定在正中，拖的是带子（`useTapeDrag`），所以向左拖时间前进；可见范围由 `visibleHours(width)` 决定。
   - 天色由太阳高度角算出（`skyColor.ts`），高度角用 `sampleAltitudes` 批量取样（两端精确、中间插值），不要逐点调用 `calculateSunPosition`。
+  - **看月亮（`globeMode === 'moon'`）时整条换成按月**：`MoonTape`（每格一天）、`MoonYear`，移动用 `timeStore.moveToTime`，播放用 `startPlayback(速度, 'month')`，滚轮 / 键盘步长在 `useScrollControl` 里切换。时刻本身不变，只换刻度。
   - 展开 / 对比 / 播放速度存在 `settingsStore`（`showYearBand`、`compareCities`、`playbackSpeed`）。
   - 自身要滚动的区域加 `data-native-scroll`，否则滚轮会被拿去调时间。
 - **2D ↔ 3D 变形**：
@@ -85,6 +88,7 @@ src/hooks/  src/store/  src/utils/  src/data/  src/types/
    - `baseTime: DateTime`（Luxon，`baseZone.timezone`）是**唯一时间事实来源**。
    - `timeOffset: number`，单位**分钟**，范围 ±1440。
    - `dayOffset: number`，整天数，范围 ±183，按日历天加减（保持基准时区的钟点）。
+   - `moveToTime(毫秒)`：移动到任意时刻（前后半年内），自动拆成 `dayOffset` + `timeOffset`（后者约在 ±12 小时内）。
    - `isPlaying`：`startPlayback(每秒分钟数)` 从当前偏移匀速走到 +24 小时；任何手动调时间都会停止它。
    - `cities` 是由 `selectedCities` 派生出的 `CityTimeData[]`。城市 id 先查 `MAJOR_CITIES`，再查 `customCities`（搜索添加的城市，id 前缀 `custom-`）。
    - `anchorTime`：离开实时模式那一刻冻结的时刻，`baseTime = anchorTime + dayOffset 天 + timeOffset 分钟`；实时模式下为 `null`。
@@ -97,7 +101,7 @@ Hooks 分工：
 - `useTimeState`：时间展示，按用户设置重新格式化 `cities` 的时间字符串。
 - `useSunPosition`：由 `baseTime` 计算太阳位置、晨昏线、日出日落。
 - `useScrollControl({ targetRef, keyboard })`：wheel 只绑在 `targetRef` 上（地图容器、时间控制区各调用一次），keydown 绑在 document 上（只由地图那次调用注册）。
-- `useWindowSize` / `useBreakpoint`：响应式（768px 断点）。
+- `useWindowSize` / `useBreakpoint`：响应式（768px 断点）。`isShort`（高度 ≤ 500px，即手机横屏）对应 tailwind 的 `short:` 变体，两处数值要一致；矮屏即使够宽也不显示常驻侧栏。
 
 **滚轮链路**：地图容器 / 时间控制区的 `wheel` → `useScrollControl`（`preventDefault`；只取 `deltaY` 符号，每个事件 **1 分钟**，按住 `Shift` 15 分钟；`Ctrl`+滚轮不处理，留给 3D 缩放；用 `useTimeStore.getState()` 读最新偏移）→ `timeStore.setTimeOffset`（退出实时、冻结锚点、clamp ±1440）→ `updateCityTimes()` 对每个城市 `setZone(city.timezone)` → 组件重渲染 + `WorldMap2D` 重绘（贴缓存底图 → 夜面 → 标注）。侧栏等其他区域保持原生滚动。
 
@@ -113,6 +117,7 @@ Hooks 分工：
 - `CityData.utcOffset` 单位是**小时**，是标准时、**不随夏令时变化**，只是静态参考数据。排序、分组、时差一律用当前真实偏移：`currentTime.offset / 60`、`toFormat('ZZ')` 或 `TimeCalculator.differenceFromZone`。
 - 太阳位置来自 `utils/sunCalculations.ts` 的 NOAA 算法（`SunPositionCalculator`），测试里用 `suncalc` 做对照。`SunPosition.declination` / `longitude` 就是直射点的纬度 / 经度，单位是**度**；`suncalc` 返回的是**弧度**。
 - 某地太阳高度角用 `SunPositionCalculator.altitudeAt(lat, lng, sunPosition)`；晨昏线用 `calculateDayNightBoundary`（按经度采样，用 `atan` 而不是 `atan2`）。
+- 月球用 `utils/moonCalculations.ts`（`MoonCalculator`），误差约 0.1°；**不要用 `suncalc` 的月球函数**，它误差可达 2–3°。组件里用 `useMoon()`。月相图标统一用 `moonLitPath`（SVG 和 canvas 共用）/ `MoonPhaseIcon`，表示从地球北半球看到的样子。
 - 白昼阈值：太阳高度角 `> -0.833°`。
 - 日出日落用 `SunPositionCalculator.sunTimesFor(cityTime, lat, lng)`（内部用 `suncalc`），按城市当地日期计算，极昼 / 极夜时返回 `polar`。
 - 城市的 `isDaytime` 在 `timeStore.updateCityTimes()` 里统一计算，`useTimeStore().cities` 和 `useTimeState().cities` 都可以直接用，不要在组件里另算一套。

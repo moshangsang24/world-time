@@ -81,6 +81,13 @@ describe('describeShift', () => {
     expect(describeShift(now.plus({ days: 180 }), now)).toBe('比现在晚 180 天');
   });
 
+  it('按小时取整', () => {
+    expect(
+      describeShift(now.plus({ days: 8, hours: 2, minutes: 40 }), now, 'hour')
+    ).toBe('比现在晚 8 天 3 小时');
+    expect(describeShift(now.plus({ minutes: 20 }), now, 'hour')).toBeNull();
+  });
+
   it('不会出现 60 分钟', () => {
     expect(describeShift(now.plus({ minutes: 59, seconds: 50 }), now)).toBe(
       '比现在晚 1 小时'
