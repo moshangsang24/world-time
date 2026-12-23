@@ -1,0 +1,18 @@
+name: Rollback
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '已部署的提交 SHA（至少 7 位，见发布日志 Available）'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/production.yml
+    with:
+      version: ${{ inputs.version }}
