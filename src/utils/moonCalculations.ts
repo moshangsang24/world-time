@@ -14,6 +14,13 @@ const normalize = (degrees: number) => ((degrees % 360) + 360) % 360;
 /** 相位角离四个主要月相多近（度）时用主要月相的名字，约合前后半天 */
 const PRINCIPAL_TOLERANCE = 6.1;
 
+const PRINCIPAL_PHASES = [
+  { id: 'new', label: '新月', angle: 0 },
+  { id: 'first-quarter', label: '上弦', angle: 90 },
+  { id: 'full', label: '满月', angle: 180 },
+  { id: 'last-quarter', label: '下弦', angle: 270 },
+] as const;
+
 /**
  * 月球位置计算。
  *
@@ -142,13 +149,16 @@ export class MoonCalculator {
     return '残月';
   }
 
-  /** 从 from 起 days 天内的新月和满月，按时间排序 */
-  static findPhases(from: DateTime, days: number): MoonPhaseMark[] {
+  /** 从 from 起 days 天内的新月和满月（可加上弦、下弦），按时间排序 */
+  static findPhases(
+    from: DateTime,
+    days: number,
+    includeQuarters = false
+  ): MoonPhaseMark[] {
     const marks: MoonPhaseMark[] = [];
-    const targets = [
-      { id: 'new', label: '新月', angle: 0 },
-      { id: 'full', label: '满月', angle: 180 },
-    ] as const;
+    const targets = PRINCIPAL_PHASES.filter(
+      ({ id }) => includeQuarters || id === 'new' || id === 'full'
+    );
     // 与目标相位的差，过零即到达；每天约增加 12°，按天扫描不会漏
     const gap = (time: DateTime, angle: number) =>
       MathUtils.angleDifference(angle, this.elongation(time));

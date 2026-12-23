@@ -6,6 +6,10 @@ import { SunPositionCalculator } from '@utils/sunCalculations';
 export const visibleHours = (width: number): number =>
   MathUtils.clamp(Math.round(width / 30), 12, 30);
 
+/** 看月亮时一屏的天数：每天约 36px，放得下月相图标 */
+export const visibleDays = (width: number): number =>
+  MathUtils.clamp(Math.round(width / 36), 9, 30);
+
 /**
  * 以 center 为中心、hours 小时范围内等距取样的太阳高度角（度）。
  * 只精确计算两端的太阳位置，中间插值：一天多的时间里赤纬几乎线性变化，
@@ -60,10 +64,11 @@ export const hourTicks = (center: DateTime, hours: number): HourTick[] => {
   return ticks;
 };
 
-/** 基准时刻与现在的差，写成一句话；不到 1 分钟返回 null */
+/** 基准时刻与现在的差，写成一句话；不到一个 precision 返回 null */
 export const describeShift = (
   baseTime: DateTime,
-  now: DateTime
+  now: DateTime,
+  precision: 'minute' | 'hour' = 'minute'
 ): string | null => {
   const later = baseTime.toMillis() >= now.toMillis();
   const [from, to] = later ? [now, baseTime] : [baseTime, now];
@@ -72,7 +77,11 @@ export const describeShift = (
     .diff(from.setZone(to.zone), ['days', 'hours', 'minutes'])
     .toObject();
 
-  const total = Math.round(((days ?? 0) * 24 + (hours ?? 0)) * 60 + (minutes ?? 0));
+  const unit = precision === 'hour' ? 60 : 1;
+  const total =
+    Math.round(
+      (((days ?? 0) * 24 + (hours ?? 0)) * 60 + (minutes ?? 0)) / unit
+    ) * unit;
   if (total === 0) return null;
 
   const parts = [

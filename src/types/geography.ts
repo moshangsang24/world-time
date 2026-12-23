@@ -49,7 +49,7 @@ export interface MoonPhase {
 }
 
 export interface MoonPhaseMark {
-  id: 'new' | 'full';
+  id: 'new' | 'first-quarter' | 'full' | 'last-quarter';
   label: string;
   time: DateTime;
 }

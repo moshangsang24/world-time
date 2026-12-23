@@ -23,6 +23,7 @@ export interface AppSettings {
   showYearBand: boolean; // 展开全年昼长
   compareCities: boolean; // 每个城市一行天色带
   playbackSpeed: number; // 播放速度（分钟 / 秒）
+  moonPlaybackSpeed: number; // 看月亮时的播放速度（分钟 / 秒）
 
   // 性能设置
   renderQuality: 'low' | 'medium' | 'high';

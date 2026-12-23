@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 import { useTimeStore } from '@store/timeStore';
+import { useVisualizationStore } from '@store/visualizationStore';
 import { UI_CONSTANTS } from '@data/constants';
 
 interface UseScrollControlOptions {
@@ -17,7 +18,16 @@ const FAST_MULTIPLIER = 15;
 // 每次都从 store 读最新偏移：避免闭包里的旧值导致快速滚动丢步，
 // 也不必在每次偏移变化后重新绑定监听。
 // setTimeOffset 自己负责退出实时模式并冻结锚点。
-const shiftTime = (minutes: number) => {
+const shiftTime = (direction: 1 | -1, sensitivity: number, fast: boolean) => {
+  // 看月亮时一天只变约 12°，改为每格 1 小时、按住 Shift 1 天
+  if (useVisualizationStore.getState().globeMode === 'moon') {
+    const { baseTime, moveToTime } = useTimeStore.getState();
+    const hours = direction * sensitivity * (fast ? 24 : 1);
+    moveToTime(baseTime.plus({ hours }).toMillis());
+    return;
+  }
+
+  const minutes = direction * sensitivity * (fast ? FAST_MULTIPLIER : 1);
   const { timeOffset, setTimeOffset } = useTimeStore.getState();
   setTimeOffset(timeOffset + minutes);
 };
@@ -44,8 +54,7 @@ export const useScrollControl = ({
       if (delta === 0) return;
       // 阻止页面跟着滚动；需要 passive: false
       event.preventDefault();
-      const step = event.shiftKey ? sensitivity * FAST_MULTIPLIER : sensitivity;
-      shiftTime(delta > 0 ? step : -step);
+      shiftTime(delta > 0 ? 1 : -1, sensitivity, event.shiftKey);
     };
 
     target.addEventListener('wheel', handleWheel, { passive: false });
@@ -66,16 +75,14 @@ export const useScrollControl = ({
         return;
       }
 
-      const step = event.shiftKey ? sensitivity * FAST_MULTIPLIER : sensitivity;
-
       switch (event.code) {
         case 'ArrowLeft':
           event.preventDefault();
-          shiftTime(-step);
+          shiftTime(-1, sensitivity, event.shiftKey);
           break;
         case 'ArrowRight':
           event.preventDefault();
-          shiftTime(step);
+          shiftTime(1, sensitivity, event.shiftKey);
           break;
         case 'Space':
           // 焦点在按钮上时让空格照常触发按钮

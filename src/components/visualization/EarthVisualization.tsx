@@ -224,6 +224,11 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
 
   const captureMap = useCallback(() => mapRef.current?.capture() ?? null, []);
 
+  // 3D 出错退回 2D 时也要离开"看月亮"，否则时间条仍是按月的
+  useEffect(() => {
+    if (view === '2d' && globeMode === 'moon') setGlobeMode('earth');
+  }, [view, globeMode, setGlobeMode]);
+
   const city = cities.find(item => item.id === selectedCity);
 
   return (

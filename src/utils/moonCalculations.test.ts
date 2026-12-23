@@ -59,6 +59,22 @@ describe('月相', () => {
     }
   });
 
+  it('加上弦下弦后，四个月相按顺序循环，间隔 6–9 天', () => {
+    const marks = MoonCalculator.findPhases(
+      utc('2026-12-01T00:00:00Z'),
+      90,
+      true
+    );
+    const order = ['new', 'first-quarter', 'full', 'last-quarter'];
+    for (let i = 1; i < marks.length; i++) {
+      const previous = order.indexOf(marks[i - 1].id);
+      expect(marks[i].id).toBe(order[(previous + 1) % 4]);
+      const gap = marks[i].time.diff(marks[i - 1].time, 'days').days;
+      expect(gap).toBeGreaterThan(6);
+      expect(gap).toBeLessThan(9);
+    }
+  });
+
   it('亮面比例和名称', () => {
     const full = MoonCalculator.calculatePhase(utc('2025-09-07T18:09:00Z'));
     expect(full.name).toBe('满月');

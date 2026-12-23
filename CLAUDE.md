@@ -58,6 +58,7 @@ main.tsx → App → MainLayout
 - **时间控制条**（`components/time/timeline/`）：
   - 指针固定在正中，拖的是带子（`useTapeDrag`），所以向左拖时间前进；可见范围由 `visibleHours(width)` 决定。
   - 天色由太阳高度角算出（`skyColor.ts`），高度角用 `sampleAltitudes` 批量取样（两端精确、中间插值），不要逐点调用 `calculateSunPosition`。
+  - **看月亮（`globeMode === 'moon'`）时整条换成按月**：`MoonTape`（每格一天）、`MoonYear`，移动用 `timeStore.moveToTime`，播放用 `startPlayback(速度, 'month')`，滚轮 / 键盘步长在 `useScrollControl` 里切换。时刻本身不变，只换刻度。
   - 展开 / 对比 / 播放速度存在 `settingsStore`（`showYearBand`、`compareCities`、`playbackSpeed`）。
   - 自身要滚动的区域加 `data-native-scroll`，否则滚轮会被拿去调时间。
 - **2D ↔ 3D 变形**：
@@ -87,6 +88,7 @@ src/hooks/  src/store/  src/utils/  src/data/  src/types/
    - `baseTime: DateTime`（Luxon，`baseZone.timezone`）是**唯一时间事实来源**。
    - `timeOffset: number`，单位**分钟**，范围 ±1440。
    - `dayOffset: number`，整天数，范围 ±183，按日历天加减（保持基准时区的钟点）。
+   - `moveToTime(毫秒)`：移动到任意时刻（前后半年内），自动拆成 `dayOffset` + `timeOffset`（后者约在 ±12 小时内）。
    - `isPlaying`：`startPlayback(每秒分钟数)` 从当前偏移匀速走到 +24 小时；任何手动调时间都会停止它。
    - `cities` 是由 `selectedCities` 派生出的 `CityTimeData[]`。城市 id 先查 `MAJOR_CITIES`，再查 `customCities`（搜索添加的城市，id 前缀 `custom-`）。
    - `anchorTime`：离开实时模式那一刻冻结的时刻，`baseTime = anchorTime + dayOffset 天 + timeOffset 分钟`；实时模式下为 `null`。

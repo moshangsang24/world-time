@@ -18,6 +18,7 @@ interface SettingsActions {
   setShowYearBand: (show: boolean) => void;
   setCompareCities: (compare: boolean) => void;
   setPlaybackSpeed: (minutesPerSecond: number) => void;
+  setMoonPlaybackSpeed: (minutesPerSecond: number) => void;
   
   // 可视化设置
   setPreferredView: (view: '3d' | '2d') => void;
@@ -47,6 +48,7 @@ const defaultSettings: AppSettings = {
   showYearBand: false,
   compareCities: false,
   playbackSpeed: TIME_CONSTANTS.PLAYBACK_MINUTES_PER_SECOND,
+  moonPlaybackSpeed: TIME_CONSTANTS.MINUTES_PER_DAY,
   preferredView: '3d',
   animationEnabled: true,
   renderQuality: 'medium',
@@ -115,6 +117,10 @@ export const useSettingsStore = create<SettingsStore>()(
 
       setPlaybackSpeed: (minutesPerSecond: number) => {
         set({ playbackSpeed: minutesPerSecond });
+      },
+
+      setMoonPlaybackSpeed: (minutesPerSecond: number) => {
+        set({ moonPlaybackSpeed: minutesPerSecond });
       },
 
       // 可视化设置
