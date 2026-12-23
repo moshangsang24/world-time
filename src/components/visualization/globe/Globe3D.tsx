@@ -6,16 +6,17 @@ import React, {
   useState,
 } from 'react';
 import { Home, Minus, Moon, Plus } from 'lucide-react';
-import { LoadingSpinner } from '@components/common/LoadingSpinner';
 import { MoonPhaseIcon } from '@components/common/MoonPhaseIcon';
 import { useMoon } from '@hooks/useMoon';
 import { useSunPosition } from '@hooks/useSunPosition';
+import { useSettingsStore } from '@store/settingsStore';
 import { useTimeStore } from '@store/timeStore';
 import { useVisualizationStore } from '@store/visualizationStore';
 import { SunPositionCalculator } from '@utils/sunCalculations';
 import type { CityTimeData } from '@/types/time';
 import { GlobeScene, type GlobeMarker } from './GlobeScene';
 import { HOUR_RING_INNER } from './sceneObjects';
+import { homeView } from './framing';
 import { MoonInfo } from './MoonInfo';
 import { useGlobeGestures } from './useGlobeGestures';
 
@@ -66,6 +67,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   const baseCityId = useTimeStore(state => state.baseZone.cityId);
   const baseOffset = useTimeStore(state => state.baseTime.offset);
   const mode = useVisualizationStore(state => state.globeMode);
+  const showMoon = useSettingsStore(state => state.showMoon);
   // 两个月球视角：不显示地球上的时刻环和相关标记
   const lunar = mode === 'moon' || mode === 'from-moon';
   const immersive = useVisualizationStore(state => state.immersive);
@@ -75,9 +77,10 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   const baseLatitude = baseCity?.latitude ?? null;
   const baseLongitude = baseCity?.longitude ?? null;
 
-  // 没有基准城市（跟随设备且列表里没有同时区城市）时，按时区偏移估个经度
-  const homeAzimuth = baseLongitude ?? baseOffset / 4;
-  const homeElevation = (baseLatitude ?? 30) * 0.7;
+  const { azimuth: homeAzimuth, elevation: homeElevation } = homeView(
+    baseCity,
+    baseOffset
+  );
   const home = useMemo(
     () => ({ azimuth: homeAzimuth, elevation: homeElevation }),
     [homeAzimuth, homeElevation]
@@ -89,6 +92,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     moon: moonPosition,
     mode,
     home,
+    showMoon,
   });
   const latest = useRef({ onError, onShown, onMorphEnd, captureMap, shape });
   latest.current = { onError, onShown, onMorphEnd, captureMap, shape };
@@ -141,6 +145,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     () => sceneRef.current?.setSky(sunPosition, moonPosition),
     [sunPosition, moonPosition]
   );
+  useEffect(() => sceneRef.current?.setMoonEnabled(showMoon), [showMoon]);
   useEffect(() => sceneRef.current?.setMode(mode), [mode]);
 
   // 目标形状变化：等 2D 地图画好再开始摊平；途中反悔就从当前形状往回走
@@ -230,7 +235,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
       });
     }
     sceneRef.current?.setMarkers(markers);
-  }, [cities, baseCityId, selectedCity, baseLongitude, lunar, moonPhase]);
+  }, [cities, baseCityId, selectedCity, baseLongitude, lunar, moonPhase, showMoon]);
 
   const handleTap = useCallback(
     (cityId: string | null) => {
@@ -259,7 +264,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
       onClick: () => sceneRef.current?.flyHome(),
     },
     // 月球视角下镜头就在月球上，没有可找的
-    ...(lunar
+    ...(lunar || !showMoon
       ? []
       : [
           {
@@ -297,20 +302,22 @@ export const Globe3D: React.FC<Globe3DProps> = ({
           />
         </div>
 
-        <div data-marker="moon" className="invisible absolute left-0 top-0">
-          <span
-            data-chip
-            className="absolute left-0 top-0 flex items-center gap-1.5 whitespace-nowrap rounded-md
-                       border border-white/15 bg-slate-900/70 px-2 py-0.5 text-xs text-slate-100"
-          >
-            {/* 从侧面看月球总是半明半暗，图标给出从地球看到的样子 */}
-            <MoonPhaseIcon elongation={moonPhase.elongation} />
-            {moonPhase.name}
-            <span className="tabular-nums text-slate-300">
-              {Math.round(moonPhase.fraction * 100)}%
+        {showMoon && (
+          <div data-marker="moon" className="invisible absolute left-0 top-0">
+            <span
+              data-chip
+              className="absolute left-0 top-0 flex items-center gap-1.5 whitespace-nowrap rounded-md
+                         border border-white/15 bg-slate-900/70 px-2 py-0.5 text-xs text-slate-100"
+            >
+              {/* 从侧面看月球总是半明半暗，图标给出从地球看到的样子 */}
+              <MoonPhaseIcon elongation={moonPhase.elongation} />
+              {moonPhase.name}
+              <span className="tabular-nums text-slate-300">
+                {Math.round(moonPhase.fraction * 100)}%
+              </span>
             </span>
-          </span>
-        </div>
+          </div>
+        )}
 
         {cities.map(city => {
           const isBase = city.id === baseCityId;
@@ -385,14 +392,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
         )}
       </div>
 
-      {!ready && !startFlat && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-          <LoadingSpinner size="lg" color="white" />
-          <p className="mt-4 text-sm text-slate-300">加载地球中…</p>
-        </div>
-      )}
-
-      {!lunar && (
+      {showMoon && !lunar && (
         <p
           className={`hidden md:block absolute left-3 bottom-2 text-[11px] text-slate-500
                       pointer-events-none transition-opacity ${

@@ -35,6 +35,7 @@ import moonSlopesUrl from '@/assets/textures/moon-slopes.webp';
 import type { MoonPosition, SunPosition } from '@/types/geography';
 import type { GlobeMode } from '@store/visualizationStore';
 import { CoordinateUtils } from '@utils/coordinateUtils';
+import { BACKGROUND, FIELD_OF_VIEW, earthFitDistance } from './framing';
 import { MathUtils } from '@utils/mathUtils';
 import {
   EARTH_FRAME,
@@ -99,7 +100,6 @@ interface GlobeSceneOptions {
   onMorphEnd: (shape: 'map' | 'globe') => void;
 }
 
-const FIELD_OF_VIEW = 32;
 const MIN_ZOOM = 0.42;
 const MAX_ZOOM = 1.7;
 const MAX_ELEVATION = 86;
@@ -116,13 +116,32 @@ const MORPH_DURATION = 1700;
 /** 太阳位置追上目标的时间常数（毫秒） */
 const SUN_SMOOTHING = 110;
 const RADIANS = Math.PI / 180;
-const BACKGROUND = 0x02040b;
+/** 放大到这个程度，低清地球图就看得出模糊了 */
+const DETAIL_ZOOM = 0.85;
 
 const easeInOut = (t: number): number =>
   t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 
 const clampElevation = (elevation: number) =>
   MathUtils.clamp(elevation, -MAX_ELEVATION, MAX_ELEVATION);
+
+const prefersLessData = (): boolean => {
+  const { connection } = navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  };
+  return Boolean(
+    connection?.saveData || /2g|3g/.test(connection?.effectiveType ?? '')
+  );
+};
+
+// Safari 没有 requestIdleCallback
+const whenIdle = (callback: () => void) => {
+  if ('requestIdleCallback' in window) {
+    window.requestIdleCallback(callback, { timeout: 2000 });
+  } else {
+    setTimeout(callback, 600);
+  }
+};
 
 /**
  * 3D 地球场景。只在时间、视角或标记变化时重绘，静止时不占用显卡。
@@ -143,6 +162,8 @@ export class GlobeScene {
   private readonly hourRing: Group;
   private readonly axis: Group;
   private moon: Mesh<SphereGeometry, ShaderMaterial> | null = null;
+  private moonEnabled: boolean;
+  private moonRequested = false;
   private moonOpacity = 0;
   /** 0 月球在地球旁，1 月球被推远、成为主角 */
   private moonFocus = 0;
@@ -150,6 +171,8 @@ export class GlobeScene {
   /** 镜头围着转的点 */
   private readonly target = new Vector3();
   private pendingMorph: (() => void) | null = null;
+  private earthReady = false;
+  private detailOnZoom = false;
   private earthMaterial: ShaderMaterial | null = null;
   private atmosphereMaterial: ShaderMaterial | null = null;
   private basePointer: Group | null = null;
@@ -202,6 +225,7 @@ export class GlobeScene {
       moon: MoonPosition;
       mode: GlobeMode;
       home: ViewAngles;
+      showMoon: boolean;
     },
     private readonly options: GlobeSceneOptions
   ) {
@@ -228,6 +252,7 @@ export class GlobeScene {
     this.displayedMoon = initial.moon;
     this.targetMoon = initial.moon;
     this.mode = initial.mode;
+    this.moonEnabled = initial.showMoon;
     this.views = {
       earth: { ...initial.home },
       space: { ...SPACE_HOME },
@@ -265,6 +290,15 @@ export class GlobeScene {
       this.displayedSun = sun;
       this.displayedMoon = moon;
     }
+    this.invalidate();
+  }
+
+  /** 打开时才下载月面贴图；关闭后留在显存里，再打开不用重新加载 */
+  setMoonEnabled(enabled: boolean) {
+    if (enabled === this.moonEnabled) return;
+    this.moonEnabled = enabled;
+    // 地球还没好时，由 loadEarth 接着加载
+    if (enabled && this.earthMaterial) void this.loadMoon();
     this.invalidate();
   }
 
@@ -480,6 +514,7 @@ export class GlobeScene {
     if (this.morph < 1) return;
     this.flight = null;
     this.zoom = MathUtils.clamp(this.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+    if (this.detailOnZoom && this.zoom < DETAIL_ZOOM) this.loadEarthDetail();
     this.invalidate();
   }
 
@@ -554,14 +589,30 @@ export class GlobeScene {
           this.atmosphereMaterial
         )
       );
-      this.invalidate();
+      // 能并行编译着色器时先在后台编译，页面不会卡住
+      if (this.renderer.extensions.has('KHR_parallel_shader_compile')) {
+        await this.renderer.compileAsync(this.scene, this.camera);
+      }
+      if (this.disposed) return;
+      // 第一帧画好了才通知外面换上
+      this.earthReady = true;
+      this.lastFrameTime = performance.now();
+      this.renderFrame();
       this.options.onReady();
-      void this.loadMoon();
+      if (this.moonEnabled) void this.loadMoon();
     } catch {
       if (!this.disposed) this.options.onError('地球贴图加载失败');
       return;
     }
 
+    // 高清图占下载量的一半，不和首屏抢；省流量或网很慢时等放大了再说
+    if (prefersLessData()) this.detailOnZoom = true;
+    else whenIdle(() => this.loadEarthDetail());
+  }
+
+  private loadEarthDetail() {
+    this.detailOnZoom = false;
+    if (this.disposed) return;
     if (this.renderer.capabilities.maxTextureSize < 4096) return;
     // 大图加载失败不影响使用，继续用小图
     void this.upgradeTexture('dayMap', dayUrl, true);
@@ -570,6 +621,8 @@ export class GlobeScene {
 
   /** 月球不是必需的，加载失败就不显示 */
   private async loadMoon() {
+    if (this.moonRequested) return;
+    this.moonRequested = true;
     try {
       const texture = await this.loadTexture(moonUrl, true);
       if (this.disposed) {
@@ -587,7 +640,8 @@ export class GlobeScene {
       if (this.mode === 'moon') void this.loadMoonDetail();
       this.invalidate();
     } catch {
-      // 没有月球也能用
+      // 没有月球也能用，重新打开开关时再试
+      this.moonRequested = false;
     }
   }
 
@@ -652,6 +706,8 @@ export class GlobeScene {
   }
 
   private invalidate() {
+    // 地球还没好时外面盖着占位图或 2D 地图，画了也看不见
+    if (!this.earthReady) return;
     if (this.frameHandle !== null || this.disposed) return;
     this.lastFrameTime = performance.now();
     this.frameHandle = requestAnimationFrame(this.renderFrame);
@@ -814,17 +870,8 @@ export class GlobeScene {
     }
   }
 
-  /** 让地球和时刻环刚好放得下的距离；竖屏时只保证放得下地球 */
   private fitDistance(): number {
-    const halfVertical = (FIELD_OF_VIEW / 2) * RADIANS;
-    const halfHorizontal = Math.atan(
-      Math.tan(halfVertical) * this.camera.aspect
-    );
-    const wide = MathUtils.clamp((this.camera.aspect - 0.7) / 0.5, 0, 1);
-    return Math.max(
-      (1.22 + 0.08 * wide) / Math.sin(halfVertical),
-      (1.18 + 0.44 * wide) / Math.sin(halfHorizontal)
-    );
+    return earthFitDistance(this.camera.aspect);
   }
 
   /** 镜头到主角中心的距离 */
@@ -946,7 +993,9 @@ export class GlobeScene {
       this.camera.position
     );
     // 作为主角时不淡出
-    const opacity = factor * MathUtils.lerp(visibility, 1, this.moonFocus);
+    const opacity = this.moonEnabled
+      ? factor * MathUtils.lerp(visibility, 1, this.moonFocus)
+      : 0;
     this.moonOpacity = opacity;
     this.moon.visible = opacity > 0;
     this.moon.material.uniforms.opacity.value = opacity;
@@ -1084,7 +1133,7 @@ export class GlobeScene {
 }
 
 /** 提前把贴图放进浏览器缓存，切到 3D 时不用等 */
-export const preloadTextures = () => {
+export const preloadTextures = (includeMoon: boolean) => {
   [
     daySmallUrl,
     lightsSmallUrl,
@@ -1092,9 +1141,11 @@ export const preloadTextures = () => {
     waterUrl,
     dayUrl,
     lightsUrl,
-    moonUrl,
+    ...(includeMoon ? [moonUrl] : []),
   ].forEach(url => {
-    new Image().src = url;
+    const image = new Image();
+    image.crossOrigin = 'anonymous'; // 与 TextureLoader 一致，缓存才能复用
+    image.src = url;
   });
 };
 

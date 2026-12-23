@@ -46,6 +46,29 @@ const Segmented = <T extends string>({
   </div>
 );
 
+const Switch: React.FC<{
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}> = ({ label, checked, onChange }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={label}
+    onClick={() => onChange(!checked)}
+    className={`relative w-11 h-6 rounded-full transition-colors ${
+      checked ? 'bg-primary-500' : 'bg-gray-300 dark:bg-gray-600'
+    }`}
+  >
+    <span
+      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+        checked ? 'translate-x-5' : ''
+      }`}
+    />
+  </button>
+);
+
 const Row: React.FC<{
   title: string;
   description?: React.ReactNode;
@@ -76,6 +99,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onClose }) => {
 
   const theme = useSettingsStore(state => state.theme);
   const setTheme = useSettingsStore(state => state.setTheme);
+  const showMoon = useSettingsStore(state => state.showMoon);
+  const setShowMoon = useSettingsStore(state => state.setShowMoon);
   const cardStyle = useSettingsStore(state => state.cardStyle);
   const setCardStyle = useSettingsStore(state => state.setCardStyle);
 
@@ -173,22 +198,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onClose }) => {
               </>
             }
           >
-            <button
-              type="button"
-              role="switch"
-              aria-checked={followDeviceZone}
-              aria-label="跟随设备时区"
-              onClick={() => setFollowDeviceZone(!followDeviceZone)}
-              className={`relative w-11 h-6 rounded-full transition-colors ${
-                followDeviceZone ? 'bg-primary-500' : 'bg-gray-300 dark:bg-gray-600'
-              }`}
-            >
-              <span
-                className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                  followDeviceZone ? 'translate-x-5' : ''
-                }`}
-              />
-            </button>
+            <Switch
+              label="跟随设备时区"
+              checked={followDeviceZone}
+              onChange={setFollowDeviceZone}
+            />
+          </Row>
+
+          <Row
+            title="月亮"
+            description="打开后才加载：月亮的位置和月相，以及“看月亮”“从月亮看”两个 3D 视角。"
+          >
+            <Switch label="月亮" checked={showMoon} onChange={setShowMoon} />
           </Row>
 
           <Row title="城市卡片样式">

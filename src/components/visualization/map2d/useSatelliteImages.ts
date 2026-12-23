@@ -12,6 +12,7 @@ const loadImage = (url: string): Promise<HTMLImageElement> =>
     const image = new Image();
     image.onload = () => resolve(image);
     image.onerror = () => reject(new Error(`图片加载失败：${url}`));
+    image.crossOrigin = 'anonymous'; // 与预加载和 3D 贴图一致，缓存才能复用
     image.src = url;
   });
 

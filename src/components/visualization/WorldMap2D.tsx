@@ -61,6 +61,7 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
     const immersive = useVisualizationStore(state => state.immersive);
     const idle = useVisualizationStore(state => state.idle);
     const { sunPosition, dayNightBoundary } = useSunPosition();
+    const showMoon = useSettingsStore(state => state.showMoon);
     const { moonPosition, moonPhase } = useMoon();
 
     const satellite = useSettingsStore(
@@ -185,8 +186,9 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
       }
       drawOverlay(ctx, viewport, {
         sunPosition,
-        moonPosition,
-        moonElongation: moonPhase.elongation,
+        moon: showMoon
+          ? { position: moonPosition, elongation: moonPhase.elongation }
+          : null,
         boundary: dayNightBoundary,
         cities,
         selectedCityId: selectedCity,
@@ -201,6 +203,7 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
       satelliteLayers,
       palette,
       sunPosition,
+      showMoon,
       moonPosition,
       moonPhase,
       dayNightBoundary,
@@ -338,13 +341,15 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
             />
             太阳直射点
           </div>
-          <div className="flex items-center">
-            <MoonPhaseIcon
-              elongation={moonPhase.elongation}
-              className="w-3 h-3 mr-1.5"
-            />
-            月亮（{moonPhase.name}）
-          </div>
+          {showMoon && (
+            <div className="flex items-center">
+              <MoonPhaseIcon
+                elongation={moonPhase.elongation}
+                className="w-3 h-3 mr-1.5"
+              />
+              月亮（{moonPhase.name}）
+            </div>
+          )}
           <div className="flex items-center">
             <span className="w-2.5 mr-2 border-t border-dashed border-white/70" />
             晨昏线
