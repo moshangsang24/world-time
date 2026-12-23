@@ -111,6 +111,37 @@ export const createSun = (): Sprite => {
   return sprite;
 };
 
+/** 流星：一条拖尾，头在 +X 一端。大小以画面半高为 1 */
+export const createMeteor = (): Mesh<PlaneGeometry, MeshBasicMaterial> => {
+  const texture = createCanvasTexture((ctx, size) => {
+    const tail = ctx.createLinearGradient(0, 0, size, 0);
+    tail.addColorStop(0, 'rgba(160, 200, 255, 0)');
+    tail.addColorStop(0.75, 'rgba(200, 225, 255, 0.45)');
+    tail.addColorStop(0.97, 'rgba(255, 255, 255, 1)');
+    tail.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = tail;
+    // 越往尾巴越细
+    ctx.beginPath();
+    ctx.moveTo(0, size / 2);
+    ctx.lineTo(size, size * 0.2);
+    ctx.lineTo(size, size * 0.8);
+    ctx.fill();
+  });
+  const meteor = new Mesh(
+    new PlaneGeometry(0.42, 0.007),
+    new MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    })
+  );
+  meteor.visible = false;
+  meteor.frustumCulled = false;
+  return meteor;
+};
+
 /**
  * 赤道外的 0–24 时刻度环，表示真太阳时。
  * 按"12 点在经度 0"建模，使用时绕 Y 轴转到太阳所在经度。

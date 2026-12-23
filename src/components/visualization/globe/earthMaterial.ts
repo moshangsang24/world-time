@@ -175,7 +175,12 @@ export const createAtmosphereMaterial = (sun: Vector3): ShaderMaterial =>
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
-    uniforms: { sun: { value: sun }, reveal: { value: 1 } },
+    uniforms: {
+      sun: { value: sun },
+      reveal: { value: 1 },
+      haze: { value: 0 }, // 0 远看的厚光晕，1 低空看的薄大气
+      warmth: { value: 0 }, // 朝太阳方向的地平线有多红
+    },
     vertexShader: `
       varying vec3 vPosition;
       void main() {
@@ -186,6 +191,8 @@ export const createAtmosphereMaterial = (sun: Vector3): ShaderMaterial =>
     fragmentShader: `
       uniform vec3 sun;
       uniform float reveal;
+      uniform float haze;
+      uniform float warmth;
       varying vec3 vPosition;
       const float OUTER = ${ATMOSPHERE_RADIUS.toFixed(3)};
 
@@ -194,10 +201,23 @@ export const createAtmosphereMaterial = (sun: Vector3): ShaderMaterial =>
         vec3 ray = normalize(vPosition - cameraPosition);
         vec3 closest = cameraPosition - ray * dot(cameraPosition, ray);
         float height = length(closest);
-        float glow = pow(clamp((OUTER - height) / (OUTER - 1.0), 0.0, 1.0), 3.0);
+        float low = clamp((OUTER - height) / (OUTER - 1.0), 0.0, 1.0);
+        float glow = pow(low, mix(3.0, 11.0, haze));
         float lit = smoothstep(-0.25, 0.35, dot(normalize(closest), sun));
 
-        gl_FragColor = vec4(reveal * vec3(0.28, 0.58, 1.0) * glow * (0.04 + 0.7 * lit), 1.0);
+        vec3 sky = vec3(0.28, 0.58, 1.0) * glow * (0.04 + 0.7 * lit)
+          * mix(1.0, 1.25, haze);
+
+        if (warmth > 0.0) {
+          float toward = pow(smoothstep(0.62, 1.0, dot(ray, sun)), 2.2);
+          sky += warmth * toward * (
+            vec3(1.0, 0.42, 0.12) * pow(low, 16.0) * 1.5
+            + vec3(1.0, 0.75, 0.5) * pow(low, 50.0) * 0.9
+            + vec3(0.25, 0.40, 0.90) * pow(low, 8.0) * 0.35
+          );
+        }
+
+        gl_FragColor = vec4(reveal * sky, 1.0);
         #include <colorspace_fragment>
       }
     `,
