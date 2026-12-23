@@ -2,9 +2,9 @@ import { create } from 'zustand';
 
 /**
  * earth：地球不动、太阳绕着走；space：太阳固定、地球绕倾斜的地轴自转；
- * moon：从月球看地球
+ * moon：绕着月球看月球；from-moon：从月球看地球
  */
-export type GlobeMode = 'earth' | 'space' | 'moon';
+export type GlobeMode = 'earth' | 'space' | 'moon' | 'from-moon';
 
 interface VisualizationStore {
   /** 当前选中的城市，地图、地球和侧栏共用 */

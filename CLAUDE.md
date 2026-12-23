@@ -53,7 +53,7 @@ main.tsx → App → MainLayout
   - **场景坐标固定在地球上**，地球不自转；动的是太阳方向、星空、时刻环和太空视角的相机。坐标与昼夜计算都在 `astronomy.ts`（纯函数，有测试）。
   - 着色器里的 `sinAltitude` 必须与 `SunPositionCalculator.altitudeAt` 一致，光照向量不要混用视图空间法线。
   - `labelLayout.ts`：标签避让（纯函数）；`sceneObjects.ts`：星空、时刻环、指针、地轴；`earthMaterial.ts`：着色器；`useGlobeGestures.ts`：拖动、捏合、点击、双击、`Ctrl`+滚轮。
-  - 月球：`moonMaterial.ts` 的 `MOON_DISTANCE` 是缩短后的画面距离；转到镜头和地球之间时由 `moonVisibility` 淡出。`GlobeMode` 的 `moon` 用 `lunarFrame`，此时隐藏时刻环和指针。
+  - 月球：`moonMaterial.ts` 的 `MOON_DISTANCE` 是缩短后的画面距离；转到镜头和地球之间时由 `moonVisibility` 淡出。`GlobeMode` 的 `from-moon` 是从月球看地球，`moon` 是绕着月球看月球：此时月球推远到 `MOON_FOCUS_DISTANCE`、镜头围着 `target`（不再是地心）转，高清月面和坡度贴图也在这时才加载。切到 2D 前要先退出 `moon`。
   - 出错（无 WebGL、贴图失败、上下文丢失）由 `EarthVisualization` 退回 2D，不改 `preferredView`。
 - **时间控制条**（`components/time/timeline/`）：
   - 指针固定在正中，拖的是带子（`useTapeDrag`），所以向左拖时间前进；可见范围由 `visibleHours(width)` 决定。

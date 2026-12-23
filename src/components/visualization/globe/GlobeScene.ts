@@ -29,7 +29,9 @@ import lightsUrl from '@/assets/textures/earth-lights.webp';
 import lightsSmallUrl from '@/assets/textures/earth-lights-small.webp';
 import reliefUrl from '@/assets/textures/earth-relief.webp';
 import waterUrl from '@/assets/textures/earth-water.webp';
-import moonUrl from '@/assets/textures/moon.webp';
+import moonUrl from '@/assets/textures/moon-small.webp';
+import moonDetailUrl from '@/assets/textures/moon.webp';
+import moonSlopesUrl from '@/assets/textures/moon-slopes.webp';
 import type { MoonPosition, SunPosition } from '@/types/geography';
 import type { GlobeMode } from '@store/visualizationStore';
 import { CoordinateUtils } from '@utils/coordinateUtils';
@@ -60,7 +62,9 @@ import {
 import { fitViewport } from '../map2d/projection';
 import {
   MOON_DISTANCE,
+  MOON_FOCUS_DISTANCE,
   MOON_RADIUS,
+  MOON_SLOPE_SCALE,
   createMoonMaterial,
 } from './moonMaterial';
 import { flatHeight, morphPose, morphStage, rollBetween } from './morph';
@@ -101,6 +105,7 @@ const MAX_ZOOM = 1.7;
 const MAX_ELEVATION = 86;
 /** 太空视角的默认机位：太阳在画面左侧，略从上方俯视 */
 const SPACE_HOME: ViewAngles = { azimuth: 80, elevation: 16 };
+/** 两个月球视角的默认机位都正对着轴线 */
 const MOON_HOME: ViewAngles = { azimuth: 0, elevation: 0 };
 /** "找月亮"时月球与镜头的夹角：在地球侧后方，刚好露在边上 */
 const FIND_MOON_ANGLE = 122;
@@ -126,7 +131,7 @@ const clampElevation = (elevation: number) =>
 export class GlobeScene {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, 0.1, 250);
+  private readonly camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, 0.05, 250);
   private readonly loader = new TextureLoader();
   private readonly reducedMotion = window.matchMedia(
     '(prefers-reduced-motion: reduce)'
@@ -139,6 +144,12 @@ export class GlobeScene {
   private readonly axis: Group;
   private moon: Mesh<SphereGeometry, ShaderMaterial> | null = null;
   private moonOpacity = 0;
+  /** 0 月球在地球旁，1 月球被推远、成为主角 */
+  private moonFocus = 0;
+  private moonDetailRequested = false;
+  /** 镜头围着转的点 */
+  private readonly target = new Vector3();
+  private pendingMorph: (() => void) | null = null;
   private earthMaterial: ShaderMaterial | null = null;
   private atmosphereMaterial: ShaderMaterial | null = null;
   private basePointer: Group | null = null;
@@ -168,6 +179,8 @@ export class GlobeScene {
   private modeChange: {
     from: Quaternion;
     fromMode: GlobeMode;
+    fromTarget: Vector3;
+    fromDistance: number;
     startedAt: number;
   } | null = null;
   /** 0 平面地图，1 地球 */
@@ -215,7 +228,12 @@ export class GlobeScene {
     this.displayedMoon = initial.moon;
     this.targetMoon = initial.moon;
     this.mode = initial.mode;
-    this.views = { earth: { ...initial.home }, space: { ...SPACE_HOME }, moon: { ...MOON_HOME } };
+    this.views = {
+      earth: { ...initial.home },
+      space: { ...SPACE_HOME },
+      moon: { ...MOON_HOME },
+      'from-moon': { ...MOON_HOME },
+    };
     this.home = initial.home;
 
     this.stars = createStars(this.renderer.getPixelRatio());
@@ -261,9 +279,16 @@ export class GlobeScene {
     this.modeChange = {
       from: this.camera.quaternion.clone(),
       fromMode: this.mode,
+      fromTarget: this.target.clone(),
+      fromDistance: this.camera.position.distanceTo(this.target),
       startedAt: performance.now(),
     };
+    // 两个主角大小不同，缩放不能沿用
+    if ((mode === 'moon') !== (this.mode === 'moon')) this.zoom = 1;
     this.mode = mode;
+    // 每次进来都从正面看起，不停在上次转到的背面
+    if (this.isLunarMode()) this.views[mode] = { ...MOON_HOME };
+    if (mode === 'moon') void this.loadMoonDetail();
     this.invalidate();
   }
 
@@ -311,6 +336,14 @@ export class GlobeScene {
 
   /** 从当前形状平滑变过去；途中可以随时改主意 */
   morphTo(shape: 'map' | 'globe', map?: HTMLCanvasElement) {
+    this.pendingMorph = null;
+    // 正从"看月亮"返回时，先回到地球再摊平
+    if (this.modeChange?.fromMode === 'moon' && this.morph === 1) {
+      if (shape === 'map') {
+        this.pendingMorph = () => this.morphTo(shape, map);
+      }
+      return;
+    }
     if (map) this.setMapImage(map);
     this.finishFlight();
     this.modeChange = null;
@@ -368,9 +401,9 @@ export class GlobeScene {
 
   // ---------- 视角 ----------
 
-  /** 平滑转到某地。太空视角下只绕黄道转，不改变俯仰；月球视角不转 */
+  /** 平滑转到某地。太空视角下只绕黄道转，不改变俯仰；两个月球视角都不转 */
   flyTo(latitude: number, longitude: number) {
-    if (this.mode === 'moon') return;
+    if (this.isLunarMode()) return;
     if (this.mode === 'earth') {
       this.startFlight({
         azimuth: longitude,
@@ -386,13 +419,18 @@ export class GlobeScene {
   }
 
   flyHome() {
-    const homes = { earth: this.home, space: SPACE_HOME, moon: MOON_HOME };
+    const homes = {
+      earth: this.home,
+      space: SPACE_HOME,
+      moon: MOON_HOME,
+      'from-moon': MOON_HOME,
+    };
     this.startFlight(homes[this.mode], 1);
   }
 
   /** 转到能看见月球的角度：让它出现在地球侧后方，左右两侧选转得少的 */
   flyToMoon() {
-    if (this.mode === 'moon') return;
+    if (this.isLunarMode()) return;
     const moon = directionToAngles(
       moonDirection(this.targetMoon),
       this.currentFrame()
@@ -540,15 +578,42 @@ export class GlobeScene {
       }
       this.moon = new Mesh(
         new SphereGeometry(MOON_RADIUS, 48, 32),
-        createMoonMaterial(texture, this.sunVector)
+        createMoonMaterial({ map: texture, slopes: null }, this.sunVector)
       );
       // 先于时刻环画，环才能正确地从它前面或后面经过
       this.moon.renderOrder = 1;
       this.scene.add(this.moon);
       this.applySun();
+      if (this.mode === 'moon') void this.loadMoonDetail();
       this.invalidate();
     } catch {
       // 没有月球也能用
+    }
+  }
+
+  /** 凑近看时才需要的高清月面和地形 */
+  private async loadMoonDetail() {
+    if (!this.moon || this.moonDetailRequested) return;
+    this.moonDetailRequested = true;
+    try {
+      const [map, slopes] = await Promise.all([
+        this.loadTexture(moonDetailUrl, true),
+        this.loadTexture(moonSlopesUrl),
+      ]);
+      if (this.disposed || !this.moon) {
+        map.dispose();
+        slopes.dispose();
+        return;
+      }
+      const { uniforms } = this.moon.material;
+      (uniforms.map.value as Texture).dispose();
+      uniforms.map.value = map;
+      uniforms.slopes.value = slopes;
+      uniforms.relief.value = MOON_SLOPE_SCALE;
+      this.invalidate();
+    } catch {
+      // 继续用低清图，下次进入时重试
+      this.moonDetailRequested = false;
     }
   }
 
@@ -607,6 +672,7 @@ export class GlobeScene {
 
     this.renderer.render(this.scene, this.camera);
     this.updateMarkers();
+    if (!changingMode && this.pendingMorph) this.pendingMorph();
 
     if (morphing || sunMoving || flying || coasting || changingMode) {
       this.lastFrameTime = now;
@@ -663,7 +729,6 @@ export class GlobeScene {
     if (this.moon) {
       // 始终以同一面朝向地球：贴图中心（局部 +X）指向地心
       const { x, y, z } = lunarFrame(this.displayedMoon);
-      this.moon.position.copy(x).multiplyScalar(MOON_DISTANCE);
       this.moon.quaternion.setFromRotationMatrix(
         new Matrix4().makeBasis(x.negate(), y, z.negate())
       );
@@ -737,8 +802,13 @@ export class GlobeScene {
     switch (this.mode) {
       case 'space':
         return eclipticFrame(this.displayedSun);
-      case 'moon':
+      case 'from-moon':
         return lunarFrame(this.displayedMoon);
+      case 'moon': {
+        // X 轴从月球指向地球：方位角为 0 时看到的就是从地球看到的月面
+        const { x, y, z } = lunarFrame(this.displayedMoon);
+        return { x: x.negate(), y, z: z.negate() };
+      }
       default:
         return EARTH_FRAME;
     }
@@ -757,14 +827,27 @@ export class GlobeScene {
     );
   }
 
+  /** 镜头到主角中心的距离 */
   private distance(): number {
+    if (this.mode === 'moon') {
+      const halfVertical = (FIELD_OF_VIEW / 2) * RADIANS;
+      const halfHorizontal = Math.atan(
+        Math.tan(halfVertical) * this.camera.aspect
+      );
+      const fit =
+        (MOON_RADIUS * 1.3) / Math.sin(Math.min(halfVertical, halfHorizontal));
+      return Math.max(MOON_RADIUS * 1.5, fit * this.zoom);
+    }
     return Math.max(1.6, this.fitDistance() * this.zoom);
   }
 
   private degreesPerPixel(): number {
+    const radius = this.mode === 'moon' ? MOON_RADIUS : 1;
     const visibleHeight =
-      2 * Math.tan((FIELD_OF_VIEW / 2) * RADIANS) * (this.distance() - 1);
-    return visibleHeight / this.height / RADIANS;
+      2 *
+      Math.tan((FIELD_OF_VIEW / 2) * RADIANS) *
+      (this.distance() - radius);
+    return visibleHeight / this.height / radius / RADIANS;
   }
 
   /** 返回是否还在切换视角 */
@@ -790,21 +873,39 @@ export class GlobeScene {
         easeInOut(progress)
       );
     }
-    const fromMode = this.modeChange?.fromMode ?? this.mode;
+    const { fromMode, fromTarget, fromDistance } = this.modeChange ?? {
+      fromMode: this.mode,
+      fromTarget: this.target,
+      fromDistance: 0,
+    };
+    const eased = easeInOut(progress);
     if (progress === 1) this.modeChange = null;
+
+    const focusOf = (mode: GlobeMode) => Number(mode === 'moon');
+    this.moonFocus =
+      focusOf(fromMode) + (focusOf(this.mode) - focusOf(fromMode)) * eased;
+    this.placeMoon();
+
+    // 主角可能在地球和月球之间切换：绕着转的点和距离一起过渡
+    const goal =
+      this.mode === 'moon' ? this.moonPosition() : new Vector3();
+    this.target.lerpVectors(fromTarget, goal, eased);
+    const distance = MathUtils.lerp(fromDistance, this.distance(), eased);
 
     this.camera.quaternion.copy(orientation);
     this.camera.position
-      .set(0, 0, this.distance())
-      .applyQuaternion(this.camera.quaternion);
+      .set(0, 0, distance)
+      .applyQuaternion(this.camera.quaternion)
+      .add(this.target);
+    if (progress < 1) this.avoidEarth();
     this.camera.updateMatrixWorld();
 
-    // 地轴只在太空视角出现；从月球看时收起时刻环和指针
+    // 地轴只在太空视角出现；两个月球视角都收起时刻环和指针
     const blend = (visibleIn: (mode: GlobeMode) => boolean) =>
       Number(visibleIn(fromMode)) * (1 - progress) +
       Number(visibleIn(this.mode)) * progress;
     setOpacity(this.axis, blend(mode => mode === 'space'));
-    this.setRingOpacity(blend(mode => mode !== 'moon'));
+    this.setRingOpacity(blend(mode => mode === 'earth' || mode === 'space'));
     this.updateMoonOpacity(1);
 
     return progress < 1;
@@ -815,10 +916,37 @@ export class GlobeScene {
     if (this.basePointer) setOpacity(this.basePointer, opacity);
   }
 
+  private isLunarMode(): boolean {
+    return this.mode === 'moon' || this.mode === 'from-moon';
+  }
+
+  private moonPosition(): Vector3 {
+    return moonDirection(this.displayedMoon).multiplyScalar(
+      MathUtils.lerp(MOON_DISTANCE, MOON_FOCUS_DISTANCE, this.moonFocus)
+    );
+  }
+
+  private placeMoon() {
+    this.moon?.position.copy(this.moonPosition());
+  }
+
+  /** 往返月球的直线可能穿过地球，此时从北侧绕开 */
+  private avoidEarth() {
+    const clearance = 1.6;
+    const gap = clearance ** 2 - this.camera.position.lengthSq();
+    if (gap <= 0) return;
+    const { y } = lunarFrame(this.displayedMoon);
+    this.camera.position.addScaledVector(y, Math.sqrt(gap));
+  }
+
   private updateMoonOpacity(factor: number) {
     if (!this.moon) return;
-    const opacity =
-      factor * moonVisibility(this.moon.position, this.camera.position);
+    const visibility = moonVisibility(
+      this.moon.position,
+      this.camera.position
+    );
+    // 作为主角时不淡出
+    const opacity = factor * MathUtils.lerp(visibility, 1, this.moonFocus);
     this.moonOpacity = opacity;
     this.moon.visible = opacity > 0;
     this.moon.material.uniforms.opacity.value = opacity;
@@ -833,6 +961,9 @@ export class GlobeScene {
       anglesToDirection(view, frame),
       EARTH_FRAME
     );
+    this.moonFocus = 0;
+    this.placeMoon();
+    this.target.set(0, 0, 0);
     const { position, orientation } = morphPose({
       progress: this.morph,
       target,
@@ -854,14 +985,14 @@ export class GlobeScene {
     this.axis.visible = this.mode === 'space';
     const { reveal } = morphStage(this.morph);
     setOpacity(this.axis, this.axis.visible ? reveal : 0);
-    this.setRingOpacity(this.mode === 'moon' ? 0 : reveal);
+    this.setRingOpacity(this.isLunarMode() ? 0 : reveal);
     this.updateMoonOpacity(reveal);
   }
 
   private markerPosition({ anchor }: GlobeMarker): Vector3 {
     if (anchor === 'sun') return this.sunVector.clone();
     if (anchor === 'moon') {
-      return moonDirection(this.displayedMoon).multiplyScalar(MOON_DISTANCE);
+      return this.moonPosition();
     }
     return CoordinateUtils.latLngToVector3(
       anchor.latitude,
@@ -895,7 +1026,10 @@ export class GlobeScene {
 
     for (const marker of this.markers) {
       const point = this.markerPosition(marker);
-      const faded = marker.anchor === 'moon' && this.moonOpacity < 0.5;
+      // 看月亮时地球只是远景，不标城市
+      const faded =
+        this.moonFocus > 0 ||
+        (marker.anchor === 'moon' && this.moonOpacity < 0.5);
       if (faded || isOccluded(point, this.camera.position)) {
         marker.element.style.visibility = 'hidden';
         continue;

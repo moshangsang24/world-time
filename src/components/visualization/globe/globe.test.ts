@@ -13,6 +13,7 @@ import {
   interpolateSun,
   isOccluded,
   lunarFrame,
+  moonDirection,
   moonVisibility,
   sunDirection,
   viewQuaternion,
@@ -112,6 +113,22 @@ describe('月球', () => {
     expect(x.dot(y)).toBeCloseTo(0, 6);
     expect(new Vector3().crossVectors(x, y).dot(z)).toBeCloseTo(1, 6);
     expect(y.y).toBeGreaterThan(0.8);
+  });
+
+  it('看月亮的正面就是朝向地球的一面', () => {
+    const moon = {
+      declination: -12,
+      longitude: 70,
+      rightAscension: 0,
+      distanceKm: 384400,
+    };
+    const { x, y, z } = lunarFrame(moon);
+    const facing = anglesToDirection(
+      { azimuth: 0, elevation: 0 },
+      { x: x.clone().negate(), y, z: z.clone().negate() }
+    );
+    // 镜头相对月球的方向应指回地心
+    expect(facing.dot(moonDirection(moon))).toBeCloseTo(-1, 6);
   });
 
   it('挡在地球前面时隐藏，在旁边或背后时显示', () => {

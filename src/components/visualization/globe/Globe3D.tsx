@@ -16,6 +16,7 @@ import { SunPositionCalculator } from '@utils/sunCalculations';
 import type { CityTimeData } from '@/types/time';
 import { GlobeScene, type GlobeMarker } from './GlobeScene';
 import { HOUR_RING_INNER } from './sceneObjects';
+import { MoonInfo } from './MoonInfo';
 import { useGlobeGestures } from './useGlobeGestures';
 
 interface Globe3DProps {
@@ -65,6 +66,8 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   const baseCityId = useTimeStore(state => state.baseZone.cityId);
   const baseOffset = useTimeStore(state => state.baseTime.offset);
   const mode = useVisualizationStore(state => state.globeMode);
+  // 两个月球视角：不显示地球上的时刻环和相关标记
+  const lunar = mode === 'moon' || mode === 'from-moon';
   const immersive = useVisualizationStore(state => state.immersive);
   const idle = useVisualizationStore(state => state.idle);
 
@@ -215,7 +218,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
         required: isSelected || isBase,
       });
     }
-    if (baseLongitude !== null && mode !== 'moon') {
+    if (baseLongitude !== null && !lunar) {
       add({
         id: 'solar-time',
         anchor: {
@@ -227,7 +230,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
       });
     }
     sceneRef.current?.setMarkers(markers);
-  }, [cities, baseCityId, selectedCity, baseLongitude, mode, moonPhase]);
+  }, [cities, baseCityId, selectedCity, baseLongitude, lunar, moonPhase]);
 
   const handleTap = useCallback(
     (cityId: string | null) => {
@@ -256,7 +259,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
       onClick: () => sceneRef.current?.flyHome(),
     },
     // 月球视角下镜头就在月球上，没有可找的
-    ...(mode === 'moon'
+    ...(lunar
       ? []
       : [
           {
@@ -363,7 +366,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
           );
         })}
 
-        {baseLongitude !== null && mode !== 'moon' && (
+        {baseLongitude !== null && !lunar && (
           <div
             data-marker="solar-time"
             className="invisible absolute left-0 top-0"
@@ -389,7 +392,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
         </div>
       )}
 
-      {mode !== 'moon' && (
+      {!lunar && (
         <p
           className={`hidden md:block absolute left-3 bottom-2 text-[11px] text-slate-500
                       pointer-events-none transition-opacity ${
@@ -399,6 +402,8 @@ export const Globe3D: React.FC<Globe3DProps> = ({
           月亮的方向和大小按真实比例，距离已缩短
         </p>
       )}
+
+      {mode === 'moon' && settled && <MoonInfo />}
 
       <div
         data-globe-control

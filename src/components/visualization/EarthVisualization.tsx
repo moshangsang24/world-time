@@ -216,8 +216,10 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
     (next: '3d' | '2d') => {
       setGlobeError(null);
       setPreferredView(next);
+      // 地图只能由地球摊平，先离开"看月亮"
+      if (next === '2d' && globeMode === 'moon') setGlobeMode('earth');
     },
-    [setPreferredView]
+    [setPreferredView, globeMode, setGlobeMode]
   );
 
   const captureMap = useCallback(() => mapRef.current?.capture() ?? null, []);
@@ -311,7 +313,8 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
                 options={[
                   { value: 'earth', label: '地面' },
                   { value: 'space', label: '太空' },
-                  { value: 'moon', label: '月球' },
+                  { value: 'moon', label: '看月亮' },
+                  { value: 'from-moon', label: '从月亮看' },
                 ]}
               />
             ) : (
