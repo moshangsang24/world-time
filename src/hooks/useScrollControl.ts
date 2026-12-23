@@ -36,6 +36,9 @@ export const useScrollControl = ({
     const handleWheel = (event: WheelEvent) => {
       // Ctrl + 滚轮（触控板双指捏合也会触发）留给缩放
       if (event.ctrlKey) return;
+      // 自身可以滚动的列表保持原生滚动
+      const scroller = (event.target as Element).closest('[data-native-scroll]');
+      if (scroller && scroller.scrollHeight > scroller.clientHeight) return;
       // 按住 Shift 时，部分系统会把滚动量放到 deltaX
       const delta = event.deltaY || (event.shiftKey ? event.deltaX : 0);
       if (delta === 0) return;

@@ -1,5 +1,6 @@
 import { MathUtils as ThreeMath, Matrix4, Quaternion, Vector3 } from 'three';
-import { CoordinateUtils, MathUtils } from '@utils/coordinateUtils';
+import { CoordinateUtils } from '@utils/coordinateUtils';
+import { MathUtils } from '@utils/mathUtils';
 import type { SunPosition } from '@/types/geography';
 
 // 场景坐标系固定在地球上：北极 +Y，本初子午线 +X。地球不动，

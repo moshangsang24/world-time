@@ -1,83 +1,38 @@
-import React, { useMemo, useRef } from 'react';
-import { FastForward, Pause, Play, RotateCcw, Square } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { DateTime } from 'luxon';
+import {
+  ChevronDown,
+  Pause,
+  Play,
+  RotateCcw,
+  Rows3,
+  Square,
+} from 'lucide-react';
 import { useTimeStore } from '@store/timeStore';
-import { TIME_CONSTANTS } from '@data/constants';
-import { TimeFormatter } from '@utils/timeCalculations';
-import { SunPositionCalculator } from '@utils/sunCalculations';
+import { useSettingsStore } from '@store/settingsStore';
 import { useScrollControl } from '@hooks/useScrollControl';
+import { TimeCalculator, TimeFormatter } from '@utils/timeCalculations';
+import { CityCompare } from './timeline/CityCompare';
+import { TimeTape } from './timeline/TimeTape';
+import { YearBand } from './timeline/YearBand';
+import { describeShift } from './timeline/timelineMath';
 
-interface SliderMark {
-  value: number;
-  label: string;
-  title?: string;
-}
-
-interface MarkedSliderProps {
-  label: string;
-  valueText: string;
-  value: number;
-  limit: number;
-  marks: SliderMark[];
-  onChange: (value: number) => void;
-}
-
-/** 对称滑块（-limit 到 +limit），下方刻度可以点击跳转 */
-const MarkedSlider: React.FC<MarkedSliderProps> = ({
-  label,
-  valueText,
-  value,
-  limit,
-  marks,
-  onChange,
-}) => (
-  <div className="flex items-start gap-3">
-    <span className="w-8 flex-shrink-0 text-xs leading-4 text-gray-500 dark:text-gray-400">
-      {label}
-    </span>
-    <div className="flex-1 min-w-0 px-2">
-      <input
-        type="range"
-        min={-limit}
-        max={limit}
-        value={value}
-        onChange={event => onChange(parseInt(event.target.value, 10))}
-        aria-label={label}
-        aria-valuetext={valueText}
-        className="block w-full h-4 cursor-pointer accent-primary-500 dark:[color-scheme:dark]"
-      />
-      {/* 原生滑块的滑钮宽 16px，两端各缩进半个滑钮，刻度才对得上 */}
-      <div className="relative h-4 mx-2">
-        {marks.map(mark => (
-          <button
-            key={`${mark.label}-${mark.value}`}
-            type="button"
-            title={mark.title}
-            onClick={() => onChange(mark.value)}
-            style={{ left: `${((mark.value + limit) / (limit * 2)) * 100}%` }}
-            className={`absolute -translate-x-1/2 px-1 text-[11px] leading-4 whitespace-nowrap
-                        rounded hover:bg-gray-100 dark:hover:bg-gray-700 ${
-                          mark.value === value
-                            ? 'font-semibold text-primary-600 dark:text-primary-300'
-                            : 'text-gray-500 dark:text-gray-400'
-                        }`}
-          >
-            {mark.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  </div>
-);
-
-const HOUR_MARKS: SliderMark[] = [
-  { value: -1440, label: '-24h' },
-  { value: -720, label: '-12h' },
-  { value: -360, label: '-6h' },
-  { value: 0, label: '0' },
-  { value: 360, label: '+6h' },
-  { value: 720, label: '+12h' },
-  { value: 1440, label: '+24h' },
+/** 播放速度（分钟 / 秒），点按钮依次切换 */
+const SPEEDS = [
+  { value: 10, label: '10 分/秒' },
+  { value: 60, label: '1 小时/秒' },
+  { value: 180, label: '3 小时/秒' },
 ];
+
+/** 暂停时真实时间仍在走，定期刷新"现在"的位置 */
+const useNow = (): DateTime => {
+  const [now, setNow] = useState(() => DateTime.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(DateTime.now()), 10_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+};
 
 export const TimeSlider: React.FC = () => {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -89,11 +44,11 @@ export const TimeSlider: React.FC = () => {
     baseTime,
     baseZone,
     anchorTime,
+    cities,
     isRealTime,
     isPlaying,
     timeOffset,
     dayOffset,
-    setTimeOffset,
     setDayOffset,
     resetToRealTime,
     toggleRealTime,
@@ -101,32 +56,44 @@ export const TimeSlider: React.FC = () => {
     stopPlayback,
   } = useTimeStore();
 
-  // 二分二至相对"今天"的位置，一天算一次
-  const today = (anchorTime ?? baseTime).toISODate();
-  const seasonMarks = useMemo<SliderMark[]>(() => {
-    const reference = (anchorTime ?? baseTime).set({ hour: 12, minute: 0 });
-    const marks = SunPositionCalculator.findSeasonMarks(
-      reference,
-      TIME_CONSTANTS.MAX_DAY_OFFSET
-    ).map(mark => ({
-      value: mark.days,
-      label: mark.label,
-      title: reference.plus({ days: mark.days }).toFormat('yyyy-MM-dd'),
-    }));
-    // 离"今天"太近的节气会和它的刻度叠在一起，此时省略"今天"
-    return marks.some(mark => Math.abs(mark.value) < 22)
-      ? marks
-      : [...marks, { value: 0, label: '今天' }];
-    // 同一天内刻度不变，不必每秒重算
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [today, baseZone.timezone]);
+  const showYearBand = useSettingsStore(state => state.showYearBand);
+  const setShowYearBand = useSettingsStore(state => state.setShowYearBand);
+  const compareCities = useSettingsStore(state => state.compareCities);
+  const setCompareCities = useSettingsStore(state => state.setCompareCities);
+  const playbackSpeed = useSettingsStore(state => state.playbackSpeed);
+  const setPlaybackSpeed = useSettingsStore(state => state.setPlaybackSpeed);
 
-  const shift = TimeFormatter.formatShift(dayOffset, timeOffset);
-  const status = isRealTime ? '实时' : isPlaying ? '播放中' : '已暂停';
+  const sampledNow = useNow();
+  const now = isRealTime ? baseTime : sampledNow;
+
+  const sortedCities = useMemo(
+    () => TimeCalculator.sortForDisplay(cities, baseZone.cityId),
+    [cities, baseZone.cityId]
+  );
+  const baseCity =
+    cities.find(city => city.id === baseZone.cityId) ?? null;
+
+  const speedIndex = Math.max(
+    0,
+    SPEEDS.findIndex(speed => speed.value === playbackSpeed)
+  );
+  const cycleSpeed = () => {
+    const next = SPEEDS[(speedIndex + 1) % SPEEDS.length].value;
+    setPlaybackSpeed(next);
+    if (isPlaying) {
+      stopPlayback();
+      startPlayback(next);
+    }
+  };
+
+  const status = isRealTime
+    ? '实时'
+    : (describeShift(baseTime, now) ?? '已暂停');
 
   const buttonClass =
-    'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm whitespace-nowrap ' +
-    'transition-colors text-gray-700 bg-gray-100 hover:bg-gray-200 ' +
+    'flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-sm whitespace-nowrap transition-colors';
+  const idleClass =
+    'text-gray-700 bg-gray-100 hover:bg-gray-200 ' +
     'dark:text-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600';
 
   return (
@@ -135,98 +102,131 @@ export const TimeSlider: React.FC = () => {
       className="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 px-3 md:px-5 py-2.5"
     >
       <div className="max-w-6xl mx-auto space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="flex items-baseline flex-wrap gap-x-3">
-            <span className="text-xl font-bold tabular-nums text-gray-900 dark:text-white">
-              {baseTime.toFormat('HH:mm:ss')}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <button
+            type="button"
+            onClick={() =>
+              isPlaying ? stopPlayback() : startPlayback(SPEEDS[speedIndex].value)
+            }
+            aria-label={isPlaying ? '停止播放' : '播放'}
+            title={isPlaying ? '停止播放' : '播放到 24 小时后'}
+            className="flex-shrink-0 w-9 h-9 rounded-full flex items-center justify-center
+                       bg-gray-900 text-white hover:bg-gray-700
+                       dark:bg-white dark:text-gray-900 dark:hover:bg-gray-200 transition-colors"
+          >
+            {isPlaying ? (
+              <Square className="w-4 h-4 fill-current" />
+            ) : (
+              <Play className="w-4 h-4 ml-0.5 fill-current" />
+            )}
+          </button>
+
+          <span className="text-2xl font-bold tabular-nums leading-none text-gray-900 dark:text-white">
+            {baseTime.toFormat('HH:mm')}
+            <span className="ml-1 text-sm font-medium text-gray-400">
+              {baseTime.toFormat('ss')}
             </span>
-            <span className="text-sm text-gray-600 dark:text-gray-300 tabular-nums">
-              {baseTime.toFormat('yyyy-MM-dd ccc', { locale: 'zh' })}
-            </span>
-            <span className="hidden sm:inline text-xs text-gray-500 dark:text-gray-400">
-              {baseZone.label}（{TimeFormatter.formatZoneAbbr(baseTime)}）
-            </span>
-            <span className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+          </span>
+
+          <div className="min-w-0 text-xs leading-5">
+            <button
+              type="button"
+              onClick={() => setShowYearBand(!showYearBand)}
+              aria-expanded={showYearBand}
+              title={showYearBand ? '收起全年昼长' : '展开全年昼长，换日期'}
+              className="flex items-center gap-1 rounded text-gray-700 hover:text-gray-900
+                         dark:text-gray-200 dark:hover:text-white whitespace-nowrap"
+            >
+              {baseTime.toFormat('yyyy年M月d日 ccc', { locale: 'zh' })}
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${
+                  showYearBand ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+            <div className="flex items-center gap-1.5 whitespace-nowrap">
               <span
-                className={`w-2 h-2 rounded-full ${
+                className={`w-1.5 h-1.5 rounded-full ${
                   isRealTime
-                    ? 'bg-green-500'
+                    ? 'bg-emerald-500'
                     : isPlaying
                       ? 'bg-primary-500'
                       : 'bg-amber-500'
                 }`}
               />
-              {status}
-              {shift && (
-                <span className="font-medium text-amber-600 dark:text-amber-400 tabular-nums">
-                  {shift}
-                </span>
-              )}
-            </span>
+              <span
+                className={
+                  isRealTime
+                    ? 'text-gray-500 dark:text-gray-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }
+              >
+                {status}
+              </span>
+              <span className="hidden lg:inline text-gray-500 dark:text-gray-400">
+                · {baseZone.label}（{TimeFormatter.formatZoneAbbr(baseTime)}）
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2">
             <button
               type="button"
-              onClick={isPlaying ? stopPlayback : startPlayback}
-              title={isPlaying ? '停止播放' : '约 20 秒走完 24 小时'}
-              className={buttonClass}
+              onClick={cycleSpeed}
+              title="播放速度，点击切换"
+              className={`${buttonClass} ${idleClass} tabular-nums`}
             >
-              {isPlaying ? (
-                <Square className="w-4 h-4" />
-              ) : (
-                <FastForward className="w-4 h-4" />
-              )}
-              {isPlaying ? '停止' : '播放一天'}
+              {SPEEDS[speedIndex].label}
             </button>
-            {isRealTime ? (
-              <button
-                type="button"
-                onClick={toggleRealTime}
-                title="停在当前时刻"
-                className={buttonClass}
-              >
+            <button
+              type="button"
+              aria-pressed={compareCities}
+              onClick={() => setCompareCities(!compareCities)}
+              title="每个城市一行，对比同一时刻的天色"
+              className={`${buttonClass} ${
+                compareCities
+                  ? 'text-amber-800 bg-amber-100 dark:text-amber-300 dark:bg-amber-400/15'
+                  : idleClass
+              }`}
+            >
+              <Rows3 className="w-4 h-4" />
+              对比城市
+            </button>
+            <button
+              type="button"
+              onClick={isRealTime ? toggleRealTime : resetToRealTime}
+              title={isRealTime ? '停在当前时刻' : '回到当前时间并恢复实时'}
+              className={`${buttonClass} ${idleClass}`}
+            >
+              {isRealTime ? (
                 <Pause className="w-4 h-4" />
-                暂停
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={resetToRealTime}
-                title="回到当前时间并恢复实时"
-                className={buttonClass}
-              >
-                {shift ? (
-                  <RotateCcw className="w-4 h-4" />
-                ) : (
-                  <Play className="w-4 h-4" />
-                )}
-                回到现在
-              </button>
-            )}
+              ) : (
+                <RotateCcw className="w-4 h-4" />
+              )}
+              {isRealTime ? '暂停' : '回到现在'}
+            </button>
           </div>
         </div>
 
-        <MarkedSlider
-          label="时间"
-          valueText={
-            timeOffset === 0
-              ? '无偏移'
-              : TimeFormatter.formatOffsetMinutes(timeOffset)
-          }
-          value={timeOffset}
-          limit={TIME_CONSTANTS.MINUTES_PER_DAY}
-          marks={HOUR_MARKS}
-          onChange={setTimeOffset}
-        />
-        <MarkedSlider
-          label="日期"
-          valueText={baseTime.toFormat('yyyy-MM-dd')}
-          value={dayOffset}
-          limit={TIME_CONSTANTS.MAX_DAY_OFFSET}
-          marks={seasonMarks}
-          onChange={setDayOffset}
-        />
+        {compareCities ? (
+          <CityCompare cities={sortedCities} baseCityId={baseZone.cityId} />
+        ) : (
+          <TimeTape
+            time={baseTime}
+            now={now}
+            timeOffset={timeOffset}
+            location={baseCity}
+          />
+        )}
+
+        {showYearBand && (
+          <YearBand
+            today={anchorTime ?? baseTime}
+            dayOffset={dayOffset}
+            latitude={baseCity?.latitude ?? null}
+            onChange={setDayOffset}
+          />
+        )}
       </div>
     </div>
   );

@@ -11,7 +11,7 @@ export const TIME_CONSTANTS = {
   MILLISECONDS_PER_SECOND: 1000,
   MILLISECONDS_PER_MINUTE: 60000,
   MAX_DAY_OFFSET: 183, // 日期滑块范围：前后半年
-  PLAYBACK_MINUTES_PER_SECOND: 72, // 播放速度：20 秒走完 24 小时
+  PLAYBACK_MINUTES_PER_SECOND: 60, // 默认播放速度：每秒 1 小时
 } as const;
 
 // 地球物理常量

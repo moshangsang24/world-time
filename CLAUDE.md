@@ -23,7 +23,7 @@ npm test            # vitest run，测试文件为 src/**/*.test.{ts,tsx}
 ## 技术栈
 
 React 18 + TypeScript + Vite 5 + Zustand 4 + Luxon + Tailwind CSS 3。
-3D 用原生 `three`，不用 React Three Fiber。`three` 只能从 `globe/` 和 `utils/coordinateUtils.ts` 引用，这两处都只在懒加载的 `Globe3D` 里用到；在别处引用会让它进入首屏包。
+3D 用原生 `three`，不用 React Three Fiber。`three` 只能从 `globe/` 和 `utils/coordinateUtils.ts` 引用（纯数学函数在 `utils/mathUtils.ts`，不依赖 three），这两处都只在懒加载的 `Globe3D` 里用到；在别处引用会让它进入首屏包。
 
 ## 架构（以实际挂载为准）
 
@@ -36,7 +36,7 @@ main.tsx → App → MainLayout
                     ├─ EarthVisualization（2D/3D 切换、选中城市面板）
                     │     ├─ Globe3D（lazy，默认）→ GlobeScene
                     │     └─ WorldMap2D
-                    └─ TimeSlider
+                    └─ TimeSlider → TimeTape 或 CityCompare、YearBand（可收起）
 ```
 
 - **`WorldMap2D`**：单个 `<canvas>` + 等距圆柱投影，地图固定 2:1、在容器内居中留边。绘制逻辑拆在 `components/visualization/map2d/`：
@@ -53,6 +53,11 @@ main.tsx → App → MainLayout
   - 着色器里的 `sinAltitude` 必须与 `SunPositionCalculator.altitudeAt` 一致，光照向量不要混用视图空间法线。
   - `labelLayout.ts`：标签避让（纯函数）；`sceneObjects.ts`：星空、时刻环、指针、地轴；`earthMaterial.ts`：着色器；`useGlobeGestures.ts`：拖动、捏合、点击、双击、`Ctrl`+滚轮。
   - 出错（无 WebGL、贴图失败、上下文丢失）由 `EarthVisualization` 退回 2D，不改 `preferredView`。
+- **时间控制条**（`components/time/timeline/`）：
+  - 指针固定在正中，拖的是带子（`useTapeDrag`），所以向左拖时间前进；可见范围由 `visibleHours(width)` 决定。
+  - 天色由太阳高度角算出（`skyColor.ts`），高度角用 `sampleAltitudes` 批量取样（两端精确、中间插值），不要逐点调用 `calculateSunPosition`。
+  - 展开 / 对比 / 播放速度存在 `settingsStore`（`showYearBand`、`compareCities`、`playbackSpeed`）。
+  - 自身要滚动的区域加 `data-native-scroll`，否则滚轮会被拿去调时间。
 - 视图选择是 `settingsStore.preferredView`（持久化，默认 `3d`）；视角是 `visualizationStore.globeMode`（不持久化）。
 - 贴图在 `src/assets/textures/`，来源见其中的 README。
 
@@ -74,7 +79,7 @@ src/hooks/  src/store/  src/utils/  src/data/  src/types/
    - `baseTime: DateTime`（Luxon，`baseZone.timezone`）是**唯一时间事实来源**。
    - `timeOffset: number`，单位**分钟**，范围 ±1440。
    - `dayOffset: number`，整天数，范围 ±183，按日历天加减（保持基准时区的钟点）。
-   - `isPlaying`：`startPlayback()` 从当前偏移匀速走到 +24 小时；任何手动调时间都会停止它。
+   - `isPlaying`：`startPlayback(每秒分钟数)` 从当前偏移匀速走到 +24 小时；任何手动调时间都会停止它。
    - `cities` 是由 `selectedCities` 派生出的 `CityTimeData[]`。城市 id 先查 `MAJOR_CITIES`，再查 `customCities`（搜索添加的城市，id 前缀 `custom-`）。
    - `anchorTime`：离开实时模式那一刻冻结的时刻，`baseTime = anchorTime + dayOffset 天 + timeOffset 分钟`；实时模式下为 `null`。
    - 模块加载时自动启动 1s interval（实时模式）并初始化城市，不是 React effect；HMR 时通过 `import.meta.hot.dispose` 清理。

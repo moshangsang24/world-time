@@ -104,6 +104,23 @@ export class TimeFormatter {
  */
 export class TimeCalculator {
   /**
+   * 城市的统一显示顺序：基准城市第一，其余按当前实际偏移、再按名称
+   */
+  static sortForDisplay(
+    cities: CityTimeData[],
+    baseCityId: string | null
+  ): CityTimeData[] {
+    return [...cities].sort((a, b) => {
+      if (a.id === baseCityId) return -1;
+      if (b.id === baseCityId) return 1;
+      return (
+        a.currentTime.offset - b.currentTime.offset ||
+        a.name.localeCompare(b.name)
+      );
+    });
+  }
+
+  /**
    * 设备（浏览器）当前的 IANA 时区。笔记本、手机到外地后系统通常会自动改时区。
    */
   static getDeviceTimeZone(): string {

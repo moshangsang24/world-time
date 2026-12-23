@@ -264,6 +264,24 @@ export class SunPositionCalculator {
   }
 
   /**
+   * 某纬度当天的昼长（小时），日出日落按高度角 -0.833° 计；极昼 24，极夜 0。
+   */
+  static dayLengthHours(latitude: number, sunPosition: SunPosition): number {
+    const lat = this.toRadians(latitude);
+    const dec = this.toRadians(sunPosition.declination);
+    const threshold = this.toRadians(
+      -ASTRONOMICAL_CONSTANTS.ATMOSPHERIC_REFRACTION
+    );
+    const cosHourAngle =
+      (Math.sin(threshold) - Math.sin(lat) * Math.sin(dec)) /
+      (Math.cos(lat) * Math.cos(dec));
+
+    if (cosHourAngle <= -1) return 24;
+    if (cosHourAngle >= 1) return 0;
+    return (2 * this.toDegrees(Math.acos(cosHourAngle))) / 15;
+  }
+
+  /**
    * dateTime 前后半年内的二分二至，days 是距 dateTime 的整天数（按时间先后排序）。
    * 用赤纬的极值和过零点来找，精确到天。
    */

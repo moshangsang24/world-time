@@ -135,8 +135,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
                 <ul className="space-y-1 list-disc list-inside ml-4">
                   <li>实时模式：显示当前真实时间</li>
                   <li>暂停后：以暂停那一刻为起点，可查看前后24小时</li>
-                  <li>播放：约 20 秒走完 24 小时</li>
-                  <li>日期滑块：保持钟点不变，换到前后半年内的另一天，看季节变化</li>
+                  <li>天色带：底色是基准城市当时的天色，左右拖动调时间，点一下跳到那个时刻</li>
+                  <li>播放：走到 24 小时后，旁边的按钮切换速度</li>
+                  <li>对比城市：每个城市一行，同一竖线是同一时刻</li>
+                  <li>点日期展开全年昼长：保持钟点不变，换到前后半年内的另一天</li>
                 </ul>
               </div>
             </div>

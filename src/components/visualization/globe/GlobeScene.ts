@@ -29,7 +29,8 @@ import reliefUrl from '@/assets/textures/earth-relief.webp';
 import waterUrl from '@/assets/textures/earth-water.webp';
 import type { SunPosition } from '@/types/geography';
 import type { GlobeMode } from '@store/visualizationStore';
-import { CoordinateUtils, MathUtils } from '@utils/coordinateUtils';
+import { CoordinateUtils } from '@utils/coordinateUtils';
+import { MathUtils } from '@utils/mathUtils';
 import {
   EARTH_FRAME,
   blendViews,
