@@ -15,7 +15,6 @@ export const WorldClock: React.FC<WorldClockProps> = ({ onAddCity }) => {
   const cities = useTimeStore(state => state.cities);
   const baseTime = useTimeStore(state => state.baseTime);
   const baseZone = useTimeStore(state => state.baseZone);
-  const timeOffset = useTimeStore(state => state.timeOffset);
   const isRealTime = useTimeStore(state => state.isRealTime);
   const removeCity = useTimeStore(state => state.removeCity);
   const setBaseCity = useTimeStore(state => state.setBaseCity);
@@ -86,11 +85,6 @@ export const WorldClock: React.FC<WorldClockProps> = ({ onAddCity }) => {
               </span>{' '}
               {TimeFormatter.formatZoneAbbr(baseTime)}
             </span>
-            {timeOffset !== 0 && (
-              <span className="flex-shrink-0 px-1.5 py-0.5 rounded text-xs bg-yellow-100 text-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-400">
-                {TimeFormatter.formatOffsetMinutes(timeOffset)}
-              </span>
-            )}
             {!isRealTime && (
               <button
                 type="button"

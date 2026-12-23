@@ -14,9 +14,10 @@ export {
 export {
   CoordinateUtils,
   MathUtils,
-  PerformanceUtils,
   ColorUtils,
 } from './coordinateUtils';
+
+export { PerformanceUtils } from './performanceUtils';
 
 // 格式化工具
 export {

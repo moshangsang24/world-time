@@ -191,3 +191,55 @@ describe('SunPositionCalculator.sunTimesFor', () => {
     expect(tromso('2026-06-21T12:00:00')).toBe('day');
   });
 });
+
+describe('真太阳时', () => {
+  it('直射点经度上是 12 点，每向东 15° 晚 1 小时', () => {
+    const sun = SunPositionCalculator.calculateSunPosition(
+      DateTime.fromISO('2026-12-23T23:20:00Z')
+    );
+    const at = (lng: number) => SunPositionCalculator.solarTimeAt(lng, sun);
+
+    expect(at(sun.longitude)).toBeCloseTo(12, 6);
+    expect(at(sun.longitude + 45)).toBeCloseTo(15, 6);
+    expect(at(sun.longitude - 180)).toBeCloseTo(0, 6);
+  });
+
+  it('洛杉矶冬季快约 8 分钟，夏令时期间慢约 1 小时', () => {
+    const difference = (iso: string) => {
+      const time = DateTime.fromISO(iso, { zone: 'America/Los_Angeles' });
+      return SunPositionCalculator.solarMinusClock(
+        time,
+        -118.24,
+        SunPositionCalculator.calculateSunPosition(time)
+      );
+    };
+    expect(difference('2026-12-23T15:20:00')).toBeCloseTo(8, 0);
+    // 夏令时 -60，经度 +7，均时差约 -6.5
+    expect(difference('2026-07-25T15:20:00')).toBeCloseTo(-59.5, 0);
+    // 跨午夜不会变成差 24 小时
+    expect(difference('2026-12-23T23:58:00')).toBeCloseTo(8, 0);
+  });
+});
+
+describe('二分二至', () => {
+  it('找到前后半年内的四个节气', () => {
+    const from = DateTime.fromISO('2026-12-23T12:00', {
+      zone: 'America/Los_Angeles',
+    });
+    const dates = Object.fromEntries(
+      SunPositionCalculator.findSeasonMarks(from, 183).map(mark => [
+        mark.label,
+        from.plus({ days: mark.days }),
+      ])
+    );
+    const daysFrom = (label: string, iso: string) =>
+      Math.abs(dates[label].diff(DateTime.fromISO(iso), 'days').days);
+
+    expect(Object.keys(dates)).toHaveLength(4);
+    // 天文时刻：2026-09-23、2026-12-21、2027-03-20、2027-06-21
+    expect(daysFrom('秋分', '2026-09-23T00:05Z')).toBeLessThan(1);
+    expect(daysFrom('冬至', '2026-12-21T20:50Z')).toBeLessThan(1);
+    expect(daysFrom('春分', '2027-03-20T20:25Z')).toBeLessThan(1);
+    expect(daysFrom('夏至', '2027-06-21T14:11Z')).toBeLessThan(1);
+  });
+});

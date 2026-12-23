@@ -36,6 +36,8 @@ export interface TimeState {
   // 模式控制
   isRealTime: boolean;
   timeOffset: number; // 相对 anchorTime 的偏移（分钟，按经过的时间计）
+  dayOffset: number; // 相对 anchorTime 的整天偏移（按日历天计，保持当地钟点不变）
+  isPlaying: boolean; // 正在自动播放
   anchorTime: DateTime | null; // 离开实时模式时冻结的时刻；实时模式下为 null
   
   // 城市时间

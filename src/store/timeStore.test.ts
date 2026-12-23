@@ -158,6 +158,93 @@ const AUSTIN: CityData = {
   countryCode: 'US',
 };
 
+describe('timeStore 日期偏移与播放', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW.toJSDate());
+    useTimeStore.setState({
+      selectedCities: DEFAULT_SELECTED_CITIES,
+      customCities: [],
+      baseCityId: 'los-angeles',
+      followDeviceZone: false,
+    });
+    useTimeStore.getState().applyBaseZone();
+    useTimeStore.getState().resetToRealTime();
+  });
+
+  afterEach(() => {
+    useTimeStore.getState().resetToRealTime();
+    useTimeStore.getState().stopRealTimeMode();
+    vi.useRealTimers();
+  });
+
+  const local = () =>
+    useTimeStore.getState().baseTime.toFormat('yyyy-MM-dd HH:mm');
+
+  it('日期偏移保持当地钟点，跨夏令时也不变', () => {
+    useTimeStore.getState().setDayOffset(180);
+    expect(local()).toBe('2027-05-11 12:00');
+    expect(useTimeStore.getState().baseTime.offset / 60).toBe(-7);
+
+    useTimeStore.getState().setTimeOffset(90);
+    expect(local()).toBe('2027-05-11 13:30');
+
+    // 改日期时分钟偏移保留
+    useTimeStore.getState().setDayOffset(-1);
+    expect(local()).toBe('2026-11-11 13:30');
+  });
+
+  it('限制在前后半年内，恢复实时后归零', () => {
+    useTimeStore.getState().setDayOffset(999);
+    expect(useTimeStore.getState().dayOffset).toBe(183);
+
+    useTimeStore.getState().resetToRealTime();
+    expect(useTimeStore.getState().dayOffset).toBe(0);
+    expect(local()).toBe('2026-11-12 12:00');
+  });
+
+  it('换基准时区后再调分钟，时刻不跳变', () => {
+    useTimeStore.getState().setDayOffset(180);
+    const before = useTimeStore.getState().baseTime.toMillis();
+
+    useTimeStore.getState().setBaseCity('tokyo');
+    useTimeStore.getState().setTimeOffset(1);
+
+    expect(useTimeStore.getState().baseTime.toMillis() - before).toBe(60_000);
+  });
+
+  it('播放 20 秒走完 24 小时后自动停止', () => {
+    useTimeStore.getState().startPlayback();
+    vi.advanceTimersByTime(5000);
+    expect(useTimeStore.getState().isPlaying).toBe(true);
+    expect(useTimeStore.getState().timeOffset).toBe(360);
+
+    vi.advanceTimersByTime(15000);
+    expect(useTimeStore.getState().isPlaying).toBe(false);
+    expect(useTimeStore.getState().timeOffset).toBe(1440);
+
+    // 已在终点时重新从 0 开始
+    useTimeStore.getState().startPlayback();
+    expect(useTimeStore.getState().timeOffset).toBe(0);
+  });
+
+  it('手动调时间或恢复实时会停止播放', () => {
+    useTimeStore.getState().startPlayback();
+    vi.advanceTimersByTime(1000);
+    useTimeStore.getState().setTimeOffset(10);
+    vi.advanceTimersByTime(1000);
+    expect(useTimeStore.getState().isPlaying).toBe(false);
+    expect(useTimeStore.getState().timeOffset).toBe(10);
+
+    useTimeStore.getState().startPlayback();
+    useTimeStore.getState().toggleRealTime();
+    vi.advanceTimersByTime(1000);
+    expect(useTimeStore.getState().isPlaying).toBe(false);
+    expect(useTimeStore.getState().isRealTime).toBe(true);
+    expect(useTimeStore.getState().timeOffset).toBe(0);
+  });
+});
+
 describe('timeStore 切换基准', () => {
   beforeEach(() => {
     vi.useFakeTimers();

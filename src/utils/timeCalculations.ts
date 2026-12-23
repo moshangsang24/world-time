@@ -21,6 +21,16 @@ export class TimeFormatter {
   }
 
   /**
+   * 天数加分钟数的偏移，如 +30天 -2小时；两者都为 0 时返回 null
+   */
+  static formatShift(days: number, minutes: number): string | null {
+    const parts: string[] = [];
+    if (days !== 0) parts.push(`${days > 0 ? '+' : '-'}${Math.abs(days)}天`);
+    if (minutes !== 0) parts.push(this.formatOffsetMinutes(minutes));
+    return parts.length > 0 ? parts.join(' ') : null;
+  }
+
+  /**
    * 时区缩写，如 PST / PDT / GMT。固定用 en-US，否则中文环境下会得到 GMT-8。
    * 没有通用缩写的时区（Intl 只给出 GMT+9 这种）改为 UTC+09:00。
    */

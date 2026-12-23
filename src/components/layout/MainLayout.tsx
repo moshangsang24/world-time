@@ -63,7 +63,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
             transition-all duration-300 ease-in-out
           `}
         >
-          {/* 3D可视化区域 */}
+          {/* 地球 / 地图 */}
           <div className="flex-1 min-h-0 relative">
             {children}
           </div>
@@ -101,31 +101,42 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
             
             <div className="space-y-4 text-sm text-gray-600 dark:text-gray-300">
               <div>
-                <h4 className="font-medium text-gray-900 dark:text-white mb-2">鼠标控制</h4>
+                <h4 className="font-medium text-gray-900 dark:text-white mb-2">鼠标与触摸</h4>
                 <ul className="space-y-1 list-disc list-inside ml-4">
-                  <li>拖拽地球进行旋转</li>
-                  <li>滚轮缩放视图</li>
-                  <li>滚轮控制时间变化</li>
-                  <li>点击城市查看详细信息</li>
+                  <li>滚轮：调整时间，每格 1 分钟；按住 Shift 每格 15 分钟</li>
+                  <li>拖动地球：旋转</li>
+                  <li>Ctrl + 滚轮或双指捏合：缩放地球</li>
+                  <li>点击城市：查看详细信息，地球转到该城市</li>
+                  <li>双击空白处：回到初始视角</li>
                 </ul>
               </div>
               
               <div>
                 <h4 className="font-medium text-gray-900 dark:text-white mb-2">键盘快捷键</h4>
                 <ul className="space-y-1 list-disc list-inside ml-4">
-                  <li>← / →：时间后退 / 前进 1 分钟</li>
+                  <li>← / →：时间后退 / 前进 1 分钟；按住 Shift 为 15 分钟</li>
                   <li>空格键：暂停 / 恢复实时</li>
                   <li>Home键：回到当前时间并恢复实时</li>
                 </ul>
               </div>
               
               <div>
+                <h4 className="font-medium text-gray-900 dark:text-white mb-2">3D 地球</h4>
+                <ul className="space-y-1 list-disc list-inside ml-4">
+                  <li>赤道外的刻度环是太阳时，12 点永远朝向太阳；橙色指针是基准城市</li>
+                  <li>太阳时和钟表时间通常不同，差值来自时区取整、夏令时和均时差</li>
+                  <li>地面视角：地球不动，看晨昏线移动</li>
+                  <li>太空视角：太阳固定在左侧，看地球绕倾斜的地轴自转</li>
+                </ul>
+              </div>
+
+              <div>
                 <h4 className="font-medium text-gray-900 dark:text-white mb-2">时间控制</h4>
                 <ul className="space-y-1 list-disc list-inside ml-4">
                   <li>实时模式：显示当前真实时间</li>
                   <li>暂停后：以暂停那一刻为起点，可查看前后24小时</li>
-                  <li>滚动或拖拽滑块改变时间</li>
-                  <li>点击快捷按钮快速跳转</li>
+                  <li>播放：约 20 秒走完 24 小时</li>
+                  <li>日期滑块：保持钟点不变，换到前后半年内的另一天，看季节变化</li>
                 </ul>
               </div>
             </div>

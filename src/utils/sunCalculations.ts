@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon';
 import * as SunCalc from 'suncalc';
-import { ASTRONOMICAL_CONSTANTS, EARTH_CONSTANTS } from '@data/constants';
-import type { SunPosition, DayNightBoundary, SunlightData, Coordinates } from '@/types/geography';
+import { ASTRONOMICAL_CONSTANTS } from '@data/constants';
+import type { SunPosition, DayNightBoundary, SunlightData, SeasonMark } from '@/types/geography';
 
 /**
  * 太阳位置计算工具类
@@ -239,6 +239,72 @@ export class SunPositionCalculator {
     );
   }
 
+  /**
+   * 某条经线上的真太阳时（小时，[0, 24)）：太阳在正南 / 正北时为 12。
+   */
+  static solarTimeAt(longitude: number, sunPosition: SunPosition): number {
+    const hours = 12 + (longitude - sunPosition.longitude) / 15;
+    return ((hours % 24) + 24) % 24;
+  }
+
+  /**
+   * 真太阳时比当地钟表快多少分钟（负数为慢），范围 [-720, 720)。
+   * 差值来自时区取整、夏令时和均时差。
+   */
+  static solarMinusClock(
+    cityTime: DateTime,
+    longitude: number,
+    sunPosition: SunPosition
+  ): number {
+    const clockMinutes =
+      cityTime.hour * 60 + cityTime.minute + cityTime.second / 60;
+    const difference =
+      this.solarTimeAt(longitude, sunPosition) * 60 - clockMinutes;
+    return ((((difference + 720) % 1440) + 1440) % 1440) - 720;
+  }
+
+  /**
+   * dateTime 前后半年内的二分二至，days 是距 dateTime 的整天数（按时间先后排序）。
+   * 用赤纬的极值和过零点来找，精确到天。
+   */
+  static findSeasonMarks(dateTime: DateTime, limitDays: number): SeasonMark[] {
+    const declinations: Array<{ days: number; value: number }> = [];
+    for (let days = -limitDays; days <= limitDays; days++) {
+      declinations.push({
+        days,
+        value: this.calculateSunPosition(dateTime.plus({ days })).declination,
+      });
+    }
+
+    const marks: SeasonMark[] = [];
+    const highest = declinations.reduce((a, b) => (b.value > a.value ? b : a));
+    const lowest = declinations.reduce((a, b) => (b.value < a.value ? b : a));
+    marks.push({ id: 'june-solstice', label: '夏至', days: highest.days });
+    marks.push({ id: 'december-solstice', label: '冬至', days: lowest.days });
+
+    // 过零点取两侧赤纬更接近 0 的那天；窗口两端可能各有一次，取离今天近的
+    const nearest = new Map<string, SeasonMark>();
+    for (let i = 1; i < declinations.length; i++) {
+      const before = declinations[i - 1];
+      const after = declinations[i];
+      if (before.value < 0 === after.value < 0) continue;
+
+      const { days } =
+        Math.abs(before.value) < Math.abs(after.value) ? before : after;
+      const mark: SeasonMark =
+        after.value > before.value
+          ? { id: 'march-equinox', label: '春分', days }
+          : { id: 'september-equinox', label: '秋分', days };
+      const existing = nearest.get(mark.id);
+      if (!existing || Math.abs(days) < Math.abs(existing.days)) {
+        nearest.set(mark.id, mark);
+      }
+    }
+    marks.push(...nearest.values());
+
+    return marks.sort((a, b) => a.days - b.days);
+  }
+
   // 私有辅助方法
 
   private static getJulianDay(dateTime: DateTime): number {
@@ -272,67 +338,5 @@ export class SunPositionCalculator {
       Math.cos(this.toRadians(sunAppLong))
     );
     return this.normalizeDegrees(this.toDegrees(ra));
-  }
-}
-
-/**
- * 坐标转换工具类
- */
-export class CoordinateUtils {
-  /**
-   * 将经纬度转换为3D球面坐标
-   */
-  static latLngToCartesian(
-    latitude: number, 
-    longitude: number, 
-    radius: number = EARTH_CONSTANTS.RADIUS_3D
-  ): { x: number; y: number; z: number } {
-    const phi = (90 - latitude) * ASTRONOMICAL_CONSTANTS.DEGREES_TO_RADIANS;
-    const theta = (longitude + 180) * ASTRONOMICAL_CONSTANTS.DEGREES_TO_RADIANS;
-    
-    const x = -(radius * Math.sin(phi) * Math.cos(theta));
-    const z = radius * Math.sin(phi) * Math.sin(theta);
-    const y = radius * Math.cos(phi);
-    
-    return { x, y, z };
-  }
-
-  /**
-   * 将3D笛卡尔坐标转换为经纬度
-   */
-  static cartesianToLatLng(
-    x: number, 
-    y: number, 
-    z: number
-  ): Coordinates {
-    const r = Math.sqrt(x * x + y * y + z * z);
-    const latitude = 90 - Math.acos(y / r) * ASTRONOMICAL_CONSTANTS.RADIANS_TO_DEGREES;
-    const longitude = ((Math.atan2(z, -x) * ASTRONOMICAL_CONSTANTS.RADIANS_TO_DEGREES + 360) % 360) - 180;
-    
-    return {
-      latitude: Math.max(-90, Math.min(90, latitude)),
-      longitude
-    };
-  }
-
-  /**
-   * 计算两点间的大圆距离
-   */
-  static calculateDistance(
-    coord1: Coordinates, 
-    coord2: Coordinates, 
-    radius: number = EARTH_CONSTANTS.RADIUS
-  ): number {
-    const lat1Rad = coord1.latitude * ASTRONOMICAL_CONSTANTS.DEGREES_TO_RADIANS;
-    const lat2Rad = coord2.latitude * ASTRONOMICAL_CONSTANTS.DEGREES_TO_RADIANS;
-    const deltaLatRad = (coord2.latitude - coord1.latitude) * ASTRONOMICAL_CONSTANTS.DEGREES_TO_RADIANS;
-    const deltaLngRad = (coord2.longitude - coord1.longitude) * ASTRONOMICAL_CONSTANTS.DEGREES_TO_RADIANS;
-    
-    const a = Math.sin(deltaLatRad / 2) * Math.sin(deltaLatRad / 2) +
-              Math.cos(lat1Rad) * Math.cos(lat2Rad) *
-              Math.sin(deltaLngRad / 2) * Math.sin(deltaLngRad / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    
-    return radius * c;
   }
 }

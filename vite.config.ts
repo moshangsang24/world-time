@@ -16,19 +16,19 @@ export default defineConfig({
   },
   build: {
     target: 'es2020',
+    // three.js 单独一个按需加载的包，约 500 kB（gzip 130 kB）
+    chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
         manualChunks: {
-          'three': ['three'],
           'luxon': ['luxon'],
           'react-vendor': ['react', 'react-dom'],
-          'three-vendor': ['@react-three/fiber', '@react-three/drei'],
         }
       }
     }
   },
   optimizeDeps: {
-    include: ['three', 'luxon', '@react-three/fiber', '@react-three/drei', 'suncalc']
+    include: ['luxon', 'suncalc', 'three']
   },
   test: {
     environment: 'happy-dom',

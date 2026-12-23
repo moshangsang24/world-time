@@ -40,10 +40,8 @@ export const useTimeState = () => {
 
   // 时间偏移的格式化显示
   const formattedTimeOffset = useMemo(() => {
-    if (timeState.timeOffset === 0) return null;
-    
-    return TimeFormatter.formatOffsetMinutes(timeState.timeOffset);
-  }, [timeState.timeOffset]);
+    return TimeFormatter.formatShift(timeState.dayOffset, timeState.timeOffset);
+  }, [timeState.dayOffset, timeState.timeOffset]);
 
   // 按时区分组的城市
   const citiesByTimezone = useMemo(() => {
