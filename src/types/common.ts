@@ -22,6 +22,9 @@ export interface AppSettings {
   // 月亮：关闭时不下载月面贴图，相关内容和入口都不显示
   showMoon: boolean;
 
+  // 3D 地球上的云层（固定的一张云图，不是当天的）
+  showClouds: boolean;
+
   // 时间控制条
   showYearBand: boolean; // 展开全年昼长
   compareCities: boolean; // 每个城市一行天色带

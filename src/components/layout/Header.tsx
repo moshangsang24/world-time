@@ -28,7 +28,7 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="flex items-center space-x-4">
         <div className="flex items-center space-x-2">
           <Globe className="w-6 h-6 text-primary-500" />
-          <h1 className="text-xl short:text-base font-bold text-gray-900 dark:text-white">
+          <h1 className="whitespace-nowrap text-base sm:text-xl short:text-base font-bold text-gray-900 dark:text-white">
             世界时间可视化
           </h1>
         </div>
@@ -58,7 +58,7 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* 右侧 - 控制按钮 */}
-      <div className="flex items-center space-x-2">
+      <div className="flex items-center sm:space-x-2">
         {/* 造岛、混沌实验室是另外两个页面 */}
         <a
           href={siteUrl('main', 'chaos')}

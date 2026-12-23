@@ -22,6 +22,15 @@ export interface ViewAngles {
   elevation: number; // 度。地面视角下就是纬度
 }
 
+/** 云绕地球一圈要多少天。云图是固定的一张，只是跟着时间往东飘 */
+const CLOUD_PERIOD_DAYS = 12;
+
+/** 这一刻云向东飘了多少圈，0–1 */
+export const cloudDriftAt = (millis: number): number => {
+  const turns = millis / (CLOUD_PERIOD_DAYS * 86_400_000);
+  return turns - Math.floor(turns);
+};
+
 /** 指向太阳的单位向量 */
 export const sunDirection = (sun: SunPosition): Vector3 =>
   CoordinateUtils.latLngToVector3(sun.declination, sun.longitude, 1);

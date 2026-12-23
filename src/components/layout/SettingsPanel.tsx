@@ -101,6 +101,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onClose }) => {
   const setTheme = useSettingsStore(state => state.setTheme);
   const showMoon = useSettingsStore(state => state.showMoon);
   const setShowMoon = useSettingsStore(state => state.setShowMoon);
+  const showClouds = useSettingsStore(state => state.showClouds);
+  const setShowClouds = useSettingsStore(state => state.setShowClouds);
   const cardStyle = useSettingsStore(state => state.cardStyle);
   const setCardStyle = useSettingsStore(state => state.setCardStyle);
 
@@ -202,6 +204,17 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onClose }) => {
               label="跟随设备时区"
               checked={followDeviceZone}
               onChange={setFollowDeviceZone}
+            />
+          </Row>
+
+          <Row
+            title="云层"
+            description="3D 地球上的云，跟着时间往东飘。用的是一张固定的云图，不是当天的天气。"
+          >
+            <Switch
+              label="云层"
+              checked={showClouds}
+              onChange={setShowClouds}
             />
           </Row>
 
