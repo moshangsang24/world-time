@@ -55,7 +55,7 @@ main.tsx → App → MainLayout
   - `labelLayout.ts`：标签避让（纯函数）；`sceneObjects.ts`：星空、时刻环、指针、地轴；`earthMaterial.ts`：着色器；`useGlobeGestures.ts`：拖动、捏合、点击、双击、`Ctrl`+滚轮。
   - 月球：`moonMaterial.ts` 的 `MOON_DISTANCE` 是缩短后的画面距离；转到镜头和地球之间时由 `moonVisibility` 淡出。`GlobeMode` 的 `from-moon` 是从月球看地球，`moon` 是绕着月球看月球：此时月球推远到 `MOON_FOCUS_DISTANCE`、镜头围着 `target`（不再是地心）转，高清月面和坡度贴图也在这时才加载。切到 2D 前要先退出 `moon`。
   - **月亮默认关闭**（`settingsStore.showMoon`，设置面板里打开）：关闭时不下载月面贴图，月球、标签、月相、两个月球视角和 2D 图标全部不显示。新增月亮相关界面都要判断它。
-  - **加载**：`vite.config.ts` 的 `preloadGlobe` 在 HTML 里就开始下载 3D 代码和第一批贴图（用户停在 2D 时不下载；这些文件改名要同步改 `GLOBE_FILES`，否则构建报错；`three` 是地球和造岛共用的包）。期间由 `GlobePoster` 用内嵌的 `earth-poster.webp` 画一个同位置、同昼夜的占位地球（`poster.ts`，明暗是 `earthMaterial.ts` 的简化版），第一帧画好后淡出。构图公式在 `framing.ts`，两边共用。这三个文件在首屏包里，**不能引用 three**。高清图空闲时才下，省流量 / 慢网络时等放大再下。
+  - **加载**：`vite.config.ts` 的 `preloadGlobe` 在 HTML 里就开始下载 3D 代码和第一批贴图（用户停在 2D 时不下载；这些文件改名要同步改 `GLOBE_FILES`，否则构建报错；`three` 是地球和造岛共用的包）。期间由 `GlobePoster` 用内嵌的 `earth-poster.webp` 画一个同位置、同昼夜的占位地球（`poster.ts`，明暗是 `earthMaterial.ts` 的简化版），第一帧画好后淡出。构图公式在 `framing.ts`，两边共用。这三个文件在首屏包里，**不能引用 three**。高清图空闲时才下，只有用户开了省流量才等放大再下（不要按 `effectiveType` 判断，延迟高就会误报慢网）。
   - 出错（无 WebGL、贴图失败、上下文丢失）由 `EarthVisualization` 退回 2D，不改 `preferredView`。
 - **时间控制条**（`components/time/timeline/`）：
   - 指针固定在正中，拖的是带子（`useTapeDrag`），所以向左拖时间前进；可见范围由 `visibleHours(width)` 决定。
