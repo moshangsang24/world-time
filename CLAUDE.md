@@ -58,6 +58,12 @@ main.tsx → App → MainLayout
   - 天色由太阳高度角算出（`skyColor.ts`），高度角用 `sampleAltitudes` 批量取样（两端精确、中间插值），不要逐点调用 `calculateSunPosition`。
   - 展开 / 对比 / 播放速度存在 `settingsStore`（`showYearBand`、`compareCities`、`playbackSpeed`）。
   - 自身要滚动的区域加 `data-native-scroll`，否则滚轮会被拿去调时间。
+- **2D ↔ 3D 变形**：
+  - 挂载时机在 `useViewTransition.ts`：切换期间地图和地球同时挂载，地球画出重合的第一帧后才隐藏地图。
+  - 公式在 `globe/morph.ts`（曲率 0 是平面，1 是单位球），`earthMaterial.ts` 的 `morphPosition` 是同一公式的 GLSL 版，**两处要一起改**。
+  - 起点必须与 2D 地图重合：依赖 `fitViewport` 和 `WorldMap2D` 的 `capture()`，`morph.test.ts` 有核对。
+  - 变形途中 `GlobeScene.morph < 1`，拖动、缩放无效，转向请求攒到结束后执行。
+- **沉浸模式**（`hooks/useImmersive.ts`，只在 `EarthVisualization` 调用一次）：`visualizationStore.immersive` / `idle`。新增浮在地图上的控件要在 `idle` 时淡出。
 - 视图选择是 `settingsStore.preferredView`（持久化，默认 `3d`）；视角是 `visualizationStore.globeMode`（不持久化）。
 - 贴图在 `src/assets/textures/`，来源见其中的 README。
 
@@ -97,7 +103,7 @@ Hooks 分工：
 
 **布局**：`MainLayout` 根节点是 `h-screen`，整页不滚动；侧栏列表、弹窗各自内部滚动。往 flex 列里加可滚动内容时记得给父级 `min-h-0`。
 
-**键盘**：`←/→` ±1 分钟（`Shift` ±15）、`Space` 暂停 / 恢复实时、`Home` 回到当前时间并恢复实时。
+**键盘**：`←/→` ±1 分钟（`Shift` ±15）、`Space` 暂停 / 恢复实时、`Home` 回到当前时间并恢复实时、`F` 进出沉浸模式。
 
 ## 时间与天文约定（最容易踩坑）
 

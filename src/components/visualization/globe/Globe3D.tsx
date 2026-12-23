@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Home, Minus, Plus } from 'lucide-react';
 import { LoadingSpinner } from '@components/common/LoadingSpinner';
 import { useSunPosition } from '@hooks/useSunPosition';
@@ -16,6 +22,15 @@ interface Globe3DProps {
   onCityClick: (cityId: string | null) => void;
   /** WebGL 不可用、贴图加载失败或显卡上下文丢失 */
   onError: (reason: string) => void;
+  /** 目标形状：globe 显示地球，map 摊平成 2D 地图后由调用方接手 */
+  shape: 'globe' | 'map';
+  /** 从 2D 地图卷过来，而不是直接显示地球 */
+  startFlat: boolean;
+  /** 取 2D 地图当前画面；还没画好时返回 null */
+  captureMap: () => HTMLCanvasElement | null;
+  /** 第一帧已经画出，可以隐藏 2D 地图 */
+  onShown: () => void;
+  onMorphEnd: (shape: 'map' | 'globe') => void;
 }
 
 const formatHours = (hours: number): string => {
@@ -29,17 +44,26 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   selectedCity,
   onCityClick,
   onError,
+  shape,
+  startFlat,
+  captureMap,
+  onShown,
+  onMorphEnd,
 }) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<GlobeScene | null>(null);
   const [ready, setReady] = useState(false);
+  // 变形结束、停在地球形状时才能操作，也才显示城市标签
+  const [settled, setSettled] = useState(!startFlat);
 
   const { sunPosition } = useSunPosition();
   const baseCityId = useTimeStore(state => state.baseZone.cityId);
   const baseOffset = useTimeStore(state => state.baseTime.offset);
   const mode = useVisualizationStore(state => state.globeMode);
+  const immersive = useVisualizationStore(state => state.immersive);
+  const idle = useVisualizationStore(state => state.idle);
 
   const baseCity = cities.find(city => city.id === baseCityId) ?? null;
   const baseLatitude = baseCity?.latitude ?? null;
@@ -55,8 +79,9 @@ export const Globe3D: React.FC<Globe3DProps> = ({
 
   // 场景只创建一次，初始值从 ref 取；之后的变化由下面各个 effect 推进去
   const initialRef = useRef({ sun: sunPosition, mode, home });
-  const onErrorRef = useRef(onError);
-  onErrorRef.current = onError;
+  const latest = useRef({ onError, onShown, onMorphEnd, captureMap, shape });
+  latest.current = { onError, onShown, onMorphEnd, captureMap, shape };
+  const startFlatRef = useRef(startFlat);
 
   useEffect(() => {
     const host = canvasHostRef.current;
@@ -65,11 +90,25 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     let scene: GlobeScene;
     try {
       scene = new GlobeScene(host, initialRef.current, {
-        onReady: () => setReady(true),
-        onError: reason => onErrorRef.current(reason),
+        onReady: () => {
+          const map = startFlatRef.current ? latest.current.captureMap() : null;
+          if (map) {
+            scene.startFlat(map);
+            scene.morphTo('globe');
+          } else {
+            setSettled(true);
+          }
+          setReady(true);
+          latest.current.onShown();
+        },
+        onError: reason => latest.current.onError(reason),
+        onMorphEnd: result => {
+          setSettled(result === 'globe');
+          latest.current.onMorphEnd(result);
+        },
       });
     } catch {
-      onErrorRef.current('浏览器不支持 WebGL');
+      latest.current.onError('浏览器不支持 WebGL');
       return;
     }
     sceneRef.current = scene;
@@ -89,6 +128,25 @@ export const Globe3D: React.FC<Globe3DProps> = ({
 
   useEffect(() => sceneRef.current?.setSun(sunPosition), [sunPosition]);
   useEffect(() => sceneRef.current?.setMode(mode), [mode]);
+
+  // 目标形状变化：等 2D 地图画好再开始摊平；途中反悔就从当前形状往回走
+  useEffect(() => {
+    if (!ready) return;
+    if (shape === 'globe') {
+      sceneRef.current?.morphTo('globe');
+      return;
+    }
+
+    setSettled(false);
+    let handle = 0;
+    const start = () => {
+      const map = latest.current.captureMap();
+      if (map) sceneRef.current?.morphTo('map', map);
+      else handle = requestAnimationFrame(start);
+    };
+    start();
+    return () => cancelAnimationFrame(handle);
+  }, [shape, ready]);
 
   // 基准城市变化时转过去；首次挂载时已经在那里
   const homeRef = useRef(home);
@@ -166,28 +224,42 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     },
     [onCityClick, selectedCity]
   );
-  useGlobeGestures({ containerRef: rootRef, sceneRef, onTap: handleTap });
+  useGlobeGestures({
+    containerRef: rootRef,
+    sceneRef,
+    onTap: handleTap,
+    enabled: settled,
+  });
 
   const controls = [
     { label: '放大', icon: Plus, onClick: () => sceneRef.current?.zoomBy(0.8) },
-    { label: '缩小', icon: Minus, onClick: () => sceneRef.current?.zoomBy(1.25) },
-    { label: '回到初始视角', icon: Home, onClick: () => sceneRef.current?.flyHome() },
+    {
+      label: '缩小',
+      icon: Minus,
+      onClick: () => sceneRef.current?.zoomBy(1.25),
+    },
+    {
+      label: '回到初始视角',
+      icon: Home,
+      onClick: () => sceneRef.current?.flyHome(),
+    },
   ];
 
   return (
     <div
       ref={rootRef}
-      className="relative w-full h-full overflow-hidden select-none touch-none
-                 cursor-grab active:cursor-grabbing"
-      style={{ backgroundColor: '#02040b' }}
+      className={`absolute inset-0 overflow-hidden select-none touch-none
+                 ${settled ? 'cursor-grab active:cursor-grabbing' : 'pointer-events-none'}`}
+      // 变形时透出 2D 地图的底色
+      style={{ backgroundColor: settled ? '#02040b' : undefined }}
     >
       <div ref={canvasHostRef} className="absolute inset-0" />
 
       <div
         ref={layerRef}
-        className={`absolute inset-0 overflow-hidden pointer-events-none transition-opacity duration-500 ${
-          ready ? 'opacity-100' : 'opacity-0'
-        }`}
+        className={`absolute inset-0 overflow-hidden pointer-events-none transition-opacity ${
+          settled ? 'duration-500' : 'duration-150'
+        } ${ready && settled ? 'opacity-100' : 'opacity-0'}`}
       >
         <div
           data-marker="sun"
@@ -273,7 +345,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
         )}
       </div>
 
-      {!ready && (
+      {!ready && !startFlat && (
         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
           <LoadingSpinner size="lg" color="white" />
           <p className="mt-4 text-sm text-slate-300">加载地球中…</p>
@@ -282,8 +354,10 @@ export const Globe3D: React.FC<Globe3DProps> = ({
 
       <div
         data-globe-control
-        className="absolute right-3 bottom-3 flex flex-col rounded-lg overflow-hidden
-                   border border-white/15 bg-slate-900/75"
+        className={`absolute right-3 flex flex-col rounded-lg overflow-hidden
+                    border border-white/15 bg-slate-900/75 transition-opacity duration-300 ${
+                      immersive ? 'top-1/2 -translate-y-1/2' : 'bottom-3'
+                    } ${settled && !idle ? '' : 'opacity-0 pointer-events-none'}`}
       >
         {controls.map(({ label, icon: Icon, onClick }) => (
           <button

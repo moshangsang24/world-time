@@ -1,4 +1,12 @@
-import React, { Suspense, lazy, useCallback, useRef, useState } from 'react';
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { Maximize, Minimize } from 'lucide-react';
 import { useVisualizationStore } from '@store/visualizationStore';
 import { useSettingsStore } from '@store/settingsStore';
 import { useTimeState } from '@hooks/useTimeState';
@@ -8,10 +16,13 @@ import { LoadingSpinner } from '@components/common/LoadingSpinner';
 import { SunPositionCalculator } from '@utils/sunCalculations';
 import type { CityTimeData } from '@/types/time';
 import type { SunPosition } from '@/types/geography';
-import { WorldMap2D } from './WorldMap2D';
+import { WorldMap2D, type WorldMap2DHandle } from './WorldMap2D';
+import { useViewTransition } from './useViewTransition';
+import { useImmersive } from '@hooks/useImmersive';
 
 // three.js 和贴图只在用到 3D 时才下载
-const Globe3D = lazy(() => import('./globe/Globe3D'));
+const loadGlobe = () => import('./globe/Globe3D');
+const Globe3D = lazy(loadGlobe);
 
 interface EarthVisualizationProps {
   className?: string;
@@ -36,6 +47,40 @@ class GlobeErrorBoundary extends React.Component<
     return this.state.failed ? null : this.props.children;
   }
 }
+
+/** 停在 2D 时趁空闲把 3D 部分下载好，切换时动画能马上开始 */
+const usePreloadGlobe = (enabled: boolean) => {
+  useEffect(() => {
+    const { connection } = navigator as Navigator & {
+      connection?: { saveData?: boolean };
+    };
+    if (!enabled || connection?.saveData) return;
+    const timer = setTimeout(() => {
+      Promise.all([import('./globe/GlobeScene'), loadGlobe()]).then(
+        ([{ preloadTextures }]) => preloadTextures(),
+        () => undefined // 真正切换时会再试，并给出提示
+      );
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [enabled]);
+};
+
+/** 稍等一会儿才出现，加载很快时不闪 */
+const PendingHint: React.FC = () => {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setVisible(true), 400);
+    return () => clearTimeout(timer);
+  }, []);
+  return visible ? (
+    <div
+      role="status"
+      className="px-3 py-1.5 rounded-lg bg-slate-900/80 text-white text-xs"
+    >
+      正在加载 3D…
+    </div>
+  ) : null;
+};
 
 const LoadingFallback: React.FC = () => (
   <div className="w-full h-full flex items-center justify-center bg-slate-950">
@@ -100,9 +145,7 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
   const { cities } = useTimeState();
   const { sunPosition } = useSunPosition();
   const selectedCity = useVisualizationStore(state => state.selectedCity);
-  const setSelectedCity = useVisualizationStore(
-    state => state.setSelectedCity
-  );
+  const setSelectedCity = useVisualizationStore(state => state.setSelectedCity);
   const globeMode = useVisualizationStore(state => state.globeMode);
   const setGlobeMode = useVisualizationStore(state => state.setGlobeMode);
   const preferredView = useSettingsStore(state => state.preferredView);
@@ -111,6 +154,16 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
   // 3D 出错时本次退回 2D，不改用户保存的选择
   const [globeError, setGlobeError] = useState<string | null>(null);
   const view = globeError ? '2d' : preferredView;
+
+  const mapRef = useRef<WorldMap2DHandle>(null);
+  const transition = useViewTransition(view, globeError !== null);
+  usePreloadGlobe(view === '2d');
+
+  const { immersive, toggleImmersive } = useImmersive();
+  const idle = useVisualizationStore(state => state.idle);
+  const fade = `transition-opacity duration-300 ${
+    idle ? 'opacity-0 pointer-events-none' : ''
+  }`;
 
   // 鼠标在地图上滚动时调整时间；侧栏等其他区域保持原生滚动
   const containerRef = useRef<HTMLDivElement>(null);
@@ -124,6 +177,8 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
     [setPreferredView]
   );
 
+  const captureMap = useCallback(() => mapRef.current?.capture() ?? null, []);
+
   const city = cities.find(item => item.id === selectedCity);
 
   return (
@@ -131,28 +186,62 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
       ref={containerRef}
       className={`relative w-full h-full bg-slate-200 dark:bg-slate-950 ${className}`}
     >
-      {view === '3d' ? (
+      {/* 切换时两者短暂并存：2D 地图提供画面，地球从它的位置卷起来 */}
+      {transition.mapMounted && (
+        <div
+          className={`absolute inset-0 ${
+            transition.globeVisible ? 'invisible' : ''
+          }`}
+        >
+          <WorldMap2D
+            ref={mapRef}
+            cities={cities}
+            selectedCity={selectedCity}
+            onCityClick={setSelectedCity}
+          />
+        </div>
+      )}
+      {transition.globeMounted && (
         <GlobeErrorBoundary onError={setGlobeError}>
-          <Suspense fallback={<LoadingFallback />}>
+          <Suspense
+            fallback={transition.startFlat ? null : <LoadingFallback />}
+          >
             <Globe3D
               cities={cities}
               selectedCity={selectedCity}
               onCityClick={setSelectedCity}
               onError={setGlobeError}
+              shape={view === '3d' ? 'globe' : 'map'}
+              startFlat={transition.startFlat}
+              captureMap={captureMap}
+              onShown={transition.handleShown}
+              onMorphEnd={transition.handleMorphEnd}
             />
           </Suspense>
         </GlobeErrorBoundary>
-      ) : (
-        <WorldMap2D
-          cities={cities}
-          selectedCity={selectedCity}
-          onCityClick={setSelectedCity}
-        />
       )}
 
+      <button
+        type="button"
+        onClick={toggleImmersive}
+        aria-label={immersive ? '退出全屏' : '全屏'}
+        title={immersive ? '退出全屏（F 或 Esc）' : '全屏（F）'}
+        className={`absolute top-3 right-3 z-10 p-2 rounded-lg border border-white/15
+                    bg-slate-900/75 text-slate-200 hover:text-white ${fade}`}
+      >
+        {immersive ? (
+          <Minimize className="w-4 h-4" />
+        ) : (
+          <Maximize className="w-4 h-4" />
+        )}
+      </button>
+
       {/* 视图切换 */}
-      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-2">
-        <div className="flex gap-2">
+      <div
+        className={`absolute top-3 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-2 ${fade}`}
+      >
+        {/* 2D/3D 始终居中，视角切换挂在旁边（窄屏在下一行），出现时不挤动它 */}
+        <div className="relative flex flex-col items-center gap-2">
           <Toggle
             label="地图视图"
             value={view}
@@ -163,17 +252,20 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
             ]}
           />
           {view === '3d' && (
-            <Toggle
-              label="3D 视角"
-              value={globeMode}
-              onChange={setGlobeMode}
-              options={[
-                { value: 'earth', label: '地面视角' },
-                { value: 'space', label: '太空视角' },
-              ]}
-            />
+            <div className="lg:absolute lg:left-full lg:top-0 lg:ml-2">
+              <Toggle
+                label="3D 视角"
+                value={globeMode}
+                onChange={setGlobeMode}
+                options={[
+                  { value: 'earth', label: '地面视角' },
+                  { value: 'space', label: '太空视角' },
+                ]}
+              />
+            </div>
           )}
         </div>
+        {transition.pending && <PendingHint />}
         {globeError && (
           <div
             role="status"
@@ -194,13 +286,21 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
       {/* 选中城市信息面板 */}
       {city && (
         <div
-          className="absolute bottom-3 md:bottom-auto md:top-3 left-3 bg-slate-900/75 text-white
-                     rounded-lg p-3 pointer-events-none z-10 max-w-xs"
+          className={`absolute left-3 bg-slate-900/75 text-white
+                      rounded-lg p-3 pointer-events-none z-10 max-w-xs ${
+                        immersive
+                          ? 'top-24 md:top-3'
+                          : 'bottom-3 md:bottom-auto md:top-3'
+                      } ${fade}`}
         >
           <h3 className="font-bold text-sm">{city.name}</h3>
-          <p className="hidden md:block text-xs text-gray-300">{city.country}</p>
+          <p className="hidden md:block text-xs text-gray-300">
+            {city.country}
+          </p>
           <p className="text-sm mt-1 font-mono">{city.timeString}</p>
-          <p className="hidden md:block text-xs text-gray-400">{city.localDate}</p>
+          <p className="hidden md:block text-xs text-gray-400">
+            {city.localDate}
+          </p>
           <p className="text-xs text-gray-400">
             {city.isDaytime ? '☀️ 白天' : '🌙 夜晚'}
           </p>

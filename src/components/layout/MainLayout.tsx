@@ -3,6 +3,8 @@ import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { SettingsPanel } from './SettingsPanel';
 import { TimeSlider } from '@components/time/TimeSlider';
+import { useVisualizationStore } from '@store/visualizationStore';
+import { ImmersiveClock } from './ImmersiveClock';
 import { useBreakpoint } from '@hooks/useWindowSize';
 
 interface MainLayoutProps {
@@ -18,6 +20,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   const [showSettings, setShowSettings] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const { isMd } = useBreakpoint();
+  const immersive = useVisualizationStore(state => state.immersive);
+  const idle = useVisualizationStore(state => state.idle);
 
   const handleSidebarToggle = () => {
     setSidebarOpen(!sidebarOpen);
@@ -43,22 +47,24 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   return (
     <div className="h-screen bg-gray-50 dark:bg-gray-900 flex flex-col">
       {/* 顶部导航栏 */}
-      <Header 
-        onSettingsClick={handleSettingsClick}
-        onInfoClick={handleInfoClick}
-      />
+      {!immersive && (
+        <Header
+          onSettingsClick={handleSettingsClick}
+          onInfoClick={handleInfoClick}
+        />
+      )}
 
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* 侧边栏 */}
-        <Sidebar 
-          isOpen={sidebarOpen}
-          onToggle={handleSidebarToggle}
-        />
+        {/* 沉浸模式下只是隐藏，退出后保留原来的状态 */}
+        <div className={immersive ? 'hidden' : 'contents'}>
+          <Sidebar isOpen={sidebarOpen} onToggle={handleSidebarToggle} />
+        </div>
 
         {/* 主要内容区域 */}
         <main 
           className={`
-            flex-1 min-w-0 flex flex-col overflow-hidden
+            relative flex-1 min-w-0 flex flex-col overflow-hidden
             ${isMd && sidebarOpen ? 'ml-0' : ''}
             transition-all duration-300 ease-in-out
           `}
@@ -70,10 +76,20 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
 
           {/* 时间控制滑块 */}
           {showTimeSlider && (
-            <div className="flex-shrink-0">
+            <div
+              className={
+                immersive
+                  ? `absolute inset-x-0 bottom-0 z-20 md:mx-auto md:mb-4 md:max-w-5xl md:rounded-xl
+                     overflow-hidden shadow-2xl transition-opacity duration-300 ${
+                       idle ? 'opacity-0 pointer-events-none' : 'opacity-95'
+                     }`
+                  : 'flex-shrink-0'
+              }
+            >
               <TimeSlider />
             </div>
           )}
+          {immersive && idle && <ImmersiveClock />}
         </main>
       </div>
 
@@ -116,6 +132,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
                 <ul className="space-y-1 list-disc list-inside ml-4">
                   <li>← / →：时间后退 / 前进 1 分钟；按住 Shift 为 15 分钟</li>
                   <li>空格键：暂停 / 恢复实时</li>
+                  <li>F：进入 / 退出全屏</li>
                   <li>Home键：回到当前时间并恢复实时</li>
                 </ul>
               </div>
