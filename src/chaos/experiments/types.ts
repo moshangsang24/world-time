@@ -41,6 +41,14 @@ export interface Experiment {
   isGrabbable: (x: number, y: number, stage: Stage) => boolean;
 }
 
+/**
+ * 一群几乎重合的东西该画多亮：离邻居越近越淡，叠在一起才不会过曝成一片白；
+ * 离得很远、已经不成片时也变淡，退成背景里的细尘。gap 是到邻居的像素距离。
+ */
+export const veil = (gap: number, strongest: number, scatter = 70): number =>
+  Math.min(strongest, 0.012 + gap * strongest * 0.45) /
+  (1 + (gap / scatter) ** 2);
+
 /** 环形轨迹：每个物体记最近 length 个位置 */
 export class Trails {
   private readonly points: Float32Array;

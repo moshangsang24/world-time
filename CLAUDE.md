@@ -98,6 +98,7 @@ src/hooks/  src/store/  src/utils/  src/data/  src/types/
 - `render/maps.ts` 是双摆和磁铁摆方程的 GLSL 版，**和 `core/` 要一起改**。`GridMap.ts` 在显卡里分帧迭代、按帧率调整每帧步数，需要 `EXT_color_buffer_float`，不支持时只隐藏地图。
 - `Painter.ts`：坐标是 CSS 像素；输出 alpha 为 0 就是叠加发光，`solid` 才会盖住底下的东西。
 - `experiments/`：每个实验实现 `Experiment` 接口；加新实验时在 `ChaosLab.create`、`layout.ts`、`panels.tsx` 各加一处。实验时间除以 `speed` 才是界面上的秒数。
+- 画法：少数“主角”拖几秒长的发光轨迹，其余的用 `veil()`（`experiments/types.ts`）按到邻居的距离定亮度，叠在一起时不过曝、散开后退成背景。磁铁摆的轨迹颜色是预先算出的归宿。
 - `ChaosLab.ts` 管时钟、画布、地图和当前实验，React 用 `useSyncExternalStore` 订阅；当前实验记在网址的 `#` 后面。
 
 ## 状态管理与数据流

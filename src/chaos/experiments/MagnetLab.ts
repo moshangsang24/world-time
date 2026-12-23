@@ -9,14 +9,22 @@ import {
 import { TRIO, WHITE } from '../render/colors';
 import { MAGNET_MAP } from '../render/maps';
 import type { Painter, Rgb } from '../render/Painter';
-import { Trails, type Experiment, type Stage } from './types';
+import { Trails, veil, type Experiment, type Stage } from './types';
 
 const BALLS = 60;
-const SAMPLE_STEPS = 3;
+const SAMPLE_STEPS = 4;
+/** 轨迹留约 6 秒 */
+const TRAIL_LENGTH = 230;
+/** 预先算归宿时最多算这么久 */
+const DESTINY_LIMIT = 90;
 /** 画面从中心到边是多少单位 */
 export const MAGNET_HALF = 2.1;
 const MAGNET_LIMIT = 1.75;
 const GRAB_RADIUS = 28;
+/** 比底色亮，压在同色的底上也看得见 */
+const BRIGHT = TRIO.map(
+  color => color.map(value => 0.45 + value * 0.55) as unknown as Rgb
+);
 const OUTLINE: Rgb = [0.02, 0.03, 0.06];
 
 /** 六十个摆锤几乎从同一处放手，看各自停在哪块磁铁上 */
@@ -33,8 +41,15 @@ export class MagnetLab implements Experiment {
   private steps = 0;
   private leftover = 0;
   private difference = 0.001;
-  private balls: Array<{ state: Float64Array; result: number }> = [];
-  private readonly trails = new Trails(BALLS, 60);
+  private balls: Array<{
+    state: Float64Array;
+    result: number;
+    /** 停稳的时刻 */
+    settledAt: number;
+  }> = [];
+  /** 每个摆锤最后会停在哪；拖动途中先不算，为空 */
+  private destinies: number[] = [];
+  private readonly trails = new Trails(BALLS, TRAIL_LENGTH);
   private grabbed: { magnet: number } | 'start' | null = null;
 
   constructor() {
@@ -70,7 +85,21 @@ export class MagnetLab implements Experiment {
         0
       ),
       result: -1,
+      settledAt: Infinity,
     }));
+    this.destinies = this.held
+      ? []
+      : this.balls.map(({ state }) => this.foresee(state.slice()));
+  }
+
+  /** 先悄悄算到底，这样从一开始就能按归宿给轨迹上色 */
+  private foresee(state: Float64Array): number {
+    for (let t = 0; t < DESTINY_LIMIT; t += MAGNET_STEP) {
+      stepMagnets(state, this.magnets, MAGNET_STEP);
+      const result = capturedBy(state, this.magnets);
+      if (result >= 0) return result;
+    }
+    return -1;
   }
 
   advance(duration: number) {
@@ -84,6 +113,7 @@ export class MagnetLab implements Experiment {
         stepMagnets(ball.state, this.magnets, MAGNET_STEP);
         if (ball.result < 0) {
           ball.result = capturedBy(ball.state, this.magnets);
+          if (ball.result >= 0) ball.settledAt = this.time;
         }
         if (sampling) this.trails.set(index, ball.state[0], ball.state[1]);
       });
@@ -102,23 +132,28 @@ export class MagnetLab implements Experiment {
       painter.disc(screenX, screenY, 14.5 * size, WHITE, 1, 'solid');
       painter.disc(screenX, screenY, 11 * size, TRIO[index], 1, 'solid');
     });
-    this.balls.forEach(({ state, result }, index) => {
-      const color = result < 0 ? WHITE : TRIO[result];
+    this.balls.forEach(({ state, settledAt }, index) => {
+      const near = (this.balls[index + 1] ?? this.balls[index - 1]).state;
+      const gap = Math.hypot(state[0] - near[0], state[1] - near[1]) * scale;
+      const color = BRIGHT[this.destinies[index]] ?? WHITE;
+      // 停稳后轨迹淡出，不然磁铁周围会糊成一团
+      const fade = Math.exp(-Math.max(0, this.time - settledAt) / 2.5);
+      const strength = Math.max(0.045, veil(gap, 0.3, 500)) * fade;
       this.trails.forEach(index, (x0, y0, x1, y1, age) =>
         painter.line(
           cx + x0 * scale,
           cy - y0 * scale,
           cx + x1 * scale,
           cy - y1 * scale,
-          1.4,
+          1.5,
           color,
-          0.42 * age * age
+          strength * age ** 1.5
         )
       );
       const x = cx + state[0] * scale;
       const y = cy - state[1] * scale;
-      painter.disc(x, y, 4.6 * size, OUTLINE, 0.8, 'solid');
-      painter.disc(x, y, 3.2 * size, WHITE, 1, 'solid');
+      painter.disc(x, y, 4.2 * size, OUTLINE, 0.8, 'solid');
+      painter.disc(x, y, 2.9 * size, color, 1, 'solid');
     });
     // 起点
     const startX = cx + this.start[0] * scale;
@@ -198,6 +233,7 @@ export class MagnetLab implements Experiment {
 
   release() {
     this.grabbed = null;
+    this.launch(this.difference);
   }
 
   isGrabbable(x: number, y: number, stage: Stage) {
