@@ -12,16 +12,8 @@ export type {
   SunPosition,
   DayNightBoundary,
   SunlightData,
-  EarthVisualizationSettings,
+  SeasonMark,
 } from './geography';
-
-// 可视化相关类型
-export type {
-  VisualizationState,
-  Earth3DProps,
-  CityMarkerProps,
-  SunlightShaderProps,
-} from './visualization';
 
 // 通用类型
 export type {

@@ -11,6 +11,9 @@ interface UseScrollControlOptions {
   keyboard?: boolean;
 }
 
+/** 按住 Shift 时的倍数：每格 15 分钟 */
+const FAST_MULTIPLIER = 15;
+
 // 每次都从 store 读最新偏移：避免闭包里的旧值导致快速滚动丢步，
 // 也不必在每次偏移变化后重新绑定监听。
 // setTimeOffset 自己负责退出实时模式并冻结锚点。
@@ -31,10 +34,15 @@ export const useScrollControl = ({
     if (!enabled || !target) return;
 
     const handleWheel = (event: WheelEvent) => {
-      if (event.deltaY === 0) return;
+      // Ctrl + 滚轮（触控板双指捏合也会触发）留给缩放
+      if (event.ctrlKey) return;
+      // 按住 Shift 时，部分系统会把滚动量放到 deltaX
+      const delta = event.deltaY || (event.shiftKey ? event.deltaX : 0);
+      if (delta === 0) return;
       // 阻止页面跟着滚动；需要 passive: false
       event.preventDefault();
-      shiftTime(event.deltaY > 0 ? sensitivity : -sensitivity);
+      const step = event.shiftKey ? sensitivity * FAST_MULTIPLIER : sensitivity;
+      shiftTime(delta > 0 ? step : -step);
     };
 
     target.addEventListener('wheel', handleWheel, { passive: false });
@@ -55,14 +63,16 @@ export const useScrollControl = ({
         return;
       }
 
+      const step = event.shiftKey ? sensitivity * FAST_MULTIPLIER : sensitivity;
+
       switch (event.code) {
         case 'ArrowLeft':
           event.preventDefault();
-          shiftTime(-sensitivity);
+          shiftTime(-step);
           break;
         case 'ArrowRight':
           event.preventDefault();
-          shiftTime(sensitivity);
+          shiftTime(step);
           break;
         case 'Space':
           // 焦点在按钮上时让空格照常触发按钮

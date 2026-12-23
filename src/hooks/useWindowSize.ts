@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { PerformanceUtils } from '@utils/coordinateUtils';
+import { PerformanceUtils } from '@utils/performanceUtils';
 
 interface WindowSize {
   width: number;

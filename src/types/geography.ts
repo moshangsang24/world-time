@@ -25,12 +25,9 @@ export interface SunlightData {
   solarNoon: Date;
 }
 
-export interface EarthVisualizationSettings {
-  showCityLabels: boolean;
-  showCountryBorders: boolean;
-  showDayNightLine: boolean;
-  enableRotation: boolean;
-  rotationSpeed: number;
-  cameraDistance: number;
-  lightIntensity: number;
+/** 二分二至 */
+export interface SeasonMark {
+  id: 'march-equinox' | 'june-solstice' | 'september-equinox' | 'december-solstice';
+  label: string;
+  days: number; // 距参考时刻的整天数
 }

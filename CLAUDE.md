@@ -2,9 +2,9 @@
 
 ## 项目目标
 
-用网页可视化全世界的时间与太阳光照：以一个基准城市的时间为准（默认洛杉矶，用户可切换），通过滚轮前后滚动 ±24 小时，观察各时区时间与昼夜的变化。运行时的基准一律读 `timeStore.baseZone`（`{ timezone, label, cityId }`），默认值是 `src/data/constants.ts` 的 `DEFAULT_BASE_CITY_ID`；不要在别处硬编码时区名或“洛杉矶时间”文案。
+用网页可视化全世界的时间与太阳光照：以一个基准城市的时间为准（默认洛杉矶，用户可切换），通过滚轮前后滚动 ±24 小时、日期滑块前后半年，观察各时区时间与昼夜的变化。运行时的基准一律读 `timeStore.baseZone`（`{ timezone, label, cityId }`），默认值是 `src/data/constants.ts` 的 `DEFAULT_BASE_CITY_ID`；不要在别处硬编码时区名或“洛杉矶时间”文案。
 
-需求与技术方案见 `docs/项目需求文档.md`、`docs/技术方案文档.md`，已完成的修复与功能计划见 `docs/修复方案.md`、`docs/功能方案二.md`。**这两份文档描述的是目标态，大量功能尚未实现，不能当作现状依据**；`README.md` 描述的是现状。
+需求与技术方案见 `docs/项目需求文档.md`、`docs/技术方案文档.md`，已完成的修复与功能计划见 `docs/修复方案.md`、`docs/功能方案二.md`、`docs/功能方案三.md`（3D 地球）。**项目需求与技术方案这两份文档描述的是目标态，大量功能尚未实现，不能当作现状依据**；`README.md` 描述的是现状。
 
 ## 常用命令
 
@@ -12,7 +12,7 @@
 npm run dev         # http://localhost:3000（vite 配置了 open:true）
 npm run type-check  # tsc --noEmit
 npm run build       # = tsc && vite build
-npm run lint        # 0 error；还有 14 个 warning（no-explicit-any 为主）
+npm run lint        # 0 error；还有 8 个 warning（no-explicit-any）
 npm test            # vitest run，测试文件为 src/**/*.test.{ts,tsx}
 ```
 
@@ -23,7 +23,7 @@ npm test            # vitest run，测试文件为 src/**/*.test.{ts,tsx}
 ## 技术栈
 
 React 18 + TypeScript + Vite 5 + Zustand 4 + Luxon + Tailwind CSS 3。
-`three` / `@react-three/fiber` / `@react-three/drei` 已安装，但 3D 组件当前没有被挂载。
+3D 用原生 `three`，不用 React Three Fiber。`three` 只能从 `globe/` 和 `utils/coordinateUtils.ts` 引用，这两处都只在懒加载的 `Globe3D` 里用到；在别处引用会让它进入首屏包。
 
 ## 架构（以实际挂载为准）
 
@@ -33,7 +33,9 @@ main.tsx → App → MainLayout
                     ├─ Sidebar → WorldClock → CityTimeCard
                     │            AddCityPanel（在线搜索 + 常用城市）
                     ├─ SettingsPanel（齿轮打开：基准城市、跟随设备时区、卡片样式、主题）
-                    ├─ EarthVisualization → WorldMap2D   ← 唯一实际渲染的视图
+                    ├─ EarthVisualization（2D/3D 切换、选中城市面板）
+                    │     ├─ Globe3D（lazy，默认）→ GlobeScene
+                    │     └─ WorldMap2D
                     └─ TimeSlider
 ```
 
@@ -44,8 +46,15 @@ main.tsx → App → MainLayout
   - `drawNightShade.ts`：按 1° 网格逐格算太阳高度角着色（含曙暮光渐变），再平滑放大。
   - `drawOverlay.ts`：晨昏线、太阳直射点、底部地方平时刻度、城市点与防重叠标签。
   - `palette.ts`：浅色 / 深色两套底图配色。
-- **`Earth3D` / `SunlightShader` / `CityMarkers`**：完整 3D 实现，但只被 `components/visualization/index.ts` 导出，应用里没有 `<Canvas>`，**从未渲染**。
-- 没有 2D/3D 切换；`settingsStore.preferredView` 没有任何消费者。
+- **`Globe3D`**（`components/visualization/globe/`）：
+  - `Globe3D.tsx`：React 外壳，渲染城市标记的 HTML，把状态推给场景。
+  - `GlobeScene.ts`：three.js 场景类，**按需重绘**（改状态后调 `invalidate()`，没有动画时不排帧）。
+  - **场景坐标固定在地球上**，地球不自转；动的是太阳方向、星空、时刻环和太空视角的相机。坐标与昼夜计算都在 `astronomy.ts`（纯函数，有测试）。
+  - 着色器里的 `sinAltitude` 必须与 `SunPositionCalculator.altitudeAt` 一致，光照向量不要混用视图空间法线。
+  - `labelLayout.ts`：标签避让（纯函数）；`sceneObjects.ts`：星空、时刻环、指针、地轴；`earthMaterial.ts`：着色器；`useGlobeGestures.ts`：拖动、捏合、点击、双击、`Ctrl`+滚轮。
+  - 出错（无 WebGL、贴图失败、上下文丢失）由 `EarthVisualization` 退回 2D，不改 `preferredView`。
+- 视图选择是 `settingsStore.preferredView`（持久化，默认 `3d`）；视角是 `visualizationStore.globeMode`（不持久化）。
+- 贴图在 `src/assets/textures/`，来源见其中的 README。
 
 ```
 src/components/{common,layout,time,visualization}
@@ -64,11 +73,13 @@ src/hooks/  src/store/  src/utils/  src/data/  src/types/
    - 基准城市不能移除；`setBaseCity` 会关闭跟随设备，城市不在列表里时先加入。
    - `baseTime: DateTime`（Luxon，`baseZone.timezone`）是**唯一时间事实来源**。
    - `timeOffset: number`，单位**分钟**，范围 ±1440。
+   - `dayOffset: number`，整天数，范围 ±183，按日历天加减（保持基准时区的钟点）。
+   - `isPlaying`：`startPlayback()` 从当前偏移匀速走到 +24 小时；任何手动调时间都会停止它。
    - `cities` 是由 `selectedCities` 派生出的 `CityTimeData[]`。城市 id 先查 `MAJOR_CITIES`，再查 `customCities`（搜索添加的城市，id 前缀 `custom-`）。
-   - `anchorTime`：离开实时模式那一刻冻结的时刻，`baseTime = anchorTime + timeOffset`；实时模式下为 `null`。
+   - `anchorTime`：离开实时模式那一刻冻结的时刻，`baseTime = anchorTime + dayOffset 天 + timeOffset 分钟`；实时模式下为 `null`。
    - 模块加载时自动启动 1s interval（实时模式）并初始化城市，不是 React effect；HMR 时通过 `import.meta.hot.dispose` 清理。
 2. **`settingsStore`（persist 到 `world-time-settings`）**：主题、卡片样式 `cardStyle`（`digital` / `analog`）、语言、时间格式等。基准城市不在这里，在 `timeStore`。
-3. **`visualizationStore`**：主要服务未启用的 3D。实际只消费 `selectedCity`——它是“当前选中城市”的唯一来源，地图和侧栏都读写它。
+3. **`visualizationStore`**：`selectedCity` 是“当前选中城市”的唯一来源，地球、地图和侧栏都读写它；`globeMode` 是 3D 视角。
 
 Hooks 分工：
 
@@ -77,11 +88,11 @@ Hooks 分工：
 - `useScrollControl({ targetRef, keyboard })`：wheel 只绑在 `targetRef` 上（地图容器、时间控制区各调用一次），keydown 绑在 document 上（只由地图那次调用注册）。
 - `useWindowSize` / `useBreakpoint`：响应式（768px 断点）。
 
-**滚轮链路**：地图容器 / 时间控制区的 `wheel` → `useScrollControl`（`preventDefault`；只取 `deltaY` 符号，每个事件 **1 分钟**；用 `useTimeStore.getState()` 读最新偏移）→ `timeStore.setTimeOffset`（退出实时、冻结锚点、clamp ±1440）→ `updateCityTimes()` 对每个城市 `setZone(city.timezone)` → 组件重渲染 + `WorldMap2D` 重绘（贴缓存底图 → 夜面 → 标注）。侧栏等其他区域保持原生滚动。
+**滚轮链路**：地图容器 / 时间控制区的 `wheel` → `useScrollControl`（`preventDefault`；只取 `deltaY` 符号，每个事件 **1 分钟**，按住 `Shift` 15 分钟；`Ctrl`+滚轮不处理，留给 3D 缩放；用 `useTimeStore.getState()` 读最新偏移）→ `timeStore.setTimeOffset`（退出实时、冻结锚点、clamp ±1440）→ `updateCityTimes()` 对每个城市 `setZone(city.timezone)` → 组件重渲染 + `WorldMap2D` 重绘（贴缓存底图 → 夜面 → 标注）。侧栏等其他区域保持原生滚动。
 
 **布局**：`MainLayout` 根节点是 `h-screen`，整页不滚动；侧栏列表、弹窗各自内部滚动。往 flex 列里加可滚动内容时记得给父级 `min-h-0`。
 
-**键盘**：`←/→` ±1 分钟、`Space` 暂停 / 恢复实时、`Home` 回到当前时间并恢复实时。
+**键盘**：`←/→` ±1 分钟（`Shift` ±15）、`Space` 暂停 / 恢复实时、`Home` 回到当前时间并恢复实时。
 
 ## 时间与天文约定（最容易踩坑）
 
@@ -94,7 +105,8 @@ Hooks 分工：
 - 白昼阈值：太阳高度角 `> -0.833°`。
 - 日出日落用 `SunPositionCalculator.sunTimesFor(cityTime, lat, lng)`（内部用 `suncalc`），按城市当地日期计算，极昼 / 极夜时返回 `polar`。
 - 城市的 `isDaytime` 在 `timeStore.updateCityTimes()` 里统一计算，`useTimeStore().cities` 和 `useTimeState().cities` 都可以直接用，不要在组件里另算一套。
-- 经纬度 → 3D 统一用 `CoordinateUtils.latLngToVector3`：入参是**度**；北极是 `+Y`；`lng=0 → +X`，`lng=+90 → -Z`；默认半径 2。逆变换是 `vector3ToLatLng`。项目里另有 3 份重复/内联的坐标转换，新增代码不要再复制。
+- 经纬度 → 3D 统一用 `CoordinateUtils.latLngToVector3`：入参是**度**；北极是 `+Y`；`lng=0 → +X`，`lng=+90 → -Z`；默认半径 1。逆变换是 `vector3ToLatLng`。这是唯一一份，不要再复制。
+- 真太阳时用 `SunPositionCalculator.solarTimeAt` / `solarMinusClock`；二分二至用 `findSeasonMarks`。
 
 ## 城市搜索
 

@@ -20,6 +20,9 @@ import {
 interface TimeActions {
   // 时间控制
   setTimeOffset: (offset: number) => void;
+  setDayOffset: (days: number) => void;
+  startPlayback: () => void;
+  stopPlayback: () => void;
   resetToRealTime: () => void;
   toggleRealTime: () => void;
 
@@ -131,6 +134,10 @@ const calculateCityTime = (
 // 实时更新定时器
 let realTimeInterval: ReturnType<typeof setInterval> | null = null;
 
+// 自动播放定时器
+const PLAYBACK_INTERVAL = 50;
+let playbackInterval: ReturnType<typeof setInterval> | null = null;
+
 // 持久化城市列表与基准设置；时间相关状态每次加载都从"现在"开始
 const STORAGE_KEY = 'world-time-cities';
 
@@ -154,6 +161,36 @@ export const useTimeStore = create<TimeStore>()(
         const nowInBaseZone = () =>
           DateTime.now().setZone(get().baseZone.timezone);
 
+        // 离开实时模式，移动到"锚点 + 天数 + 分钟数"
+        const moveTo = (dayOffset: number, timeOffset: number) => {
+          const state = get();
+          const anchorTime = state.anchorTime ?? nowInBaseZone();
+
+          // 只改分钟时在当前时刻上加减差值。偏移是经过的分钟数，
+          // 跨夏令时切换也正确；切换过基准时区后同样不会跳变。
+          const baseTime =
+            state.anchorTime && dayOffset === state.dayOffset
+              ? state.baseTime.plus({ minutes: timeOffset - state.timeOffset })
+              : anchorTime
+                  .plus({ days: dayOffset })
+                  .plus({ minutes: timeOffset });
+
+          state.stopRealTimeMode();
+          set({
+            anchorTime,
+            dayOffset,
+            timeOffset,
+            baseTime,
+            isRealTime: false,
+          });
+          get().updateCityTimes();
+        };
+
+        const clampTimeOffset = (offset: number) => {
+          const limit = TIME_CONSTANTS.MINUTES_PER_DAY;
+          return Math.max(-limit, Math.min(limit, offset));
+        };
+
         return {
           // 初始状态
           ...initialPreferences,
@@ -161,6 +198,8 @@ export const useTimeStore = create<TimeStore>()(
           baseTime: DateTime.now().setZone(initialBaseZone.timezone),
           isRealTime: true,
           timeOffset: 0,
+          dayOffset: 0,
+          isPlaying: false,
           anchorTime: null,
           cities: [],
           is24HourFormat: true,
@@ -170,24 +209,60 @@ export const useTimeStore = create<TimeStore>()(
           // 偏移相对"离开实时模式那一刻"冻结的锚点计算，而不是每次取 now，
           // 这样隔一会儿再滚动不会跳变。偏移是经过的分钟数，跨夏令时切换也正确。
           setTimeOffset: (offset: number) => {
+            get().stopPlayback();
+            moveTo(get().dayOffset, clampTimeOffset(offset));
+          },
+
+          // 换到另一天的同一钟点，用来看季节变化
+          setDayOffset: (days: number) => {
+            const limit = TIME_CONSTANTS.MAX_DAY_OFFSET;
+            const dayOffset = Math.max(
+              -limit,
+              Math.min(limit, Math.round(days))
+            );
+            get().stopPlayback();
+            moveTo(dayOffset, get().timeOffset);
+          },
+
+          // 从当前偏移开始匀速前进到 +24 小时；已在终点时从 0 重新开始。
+          // 任何手动调时间都会停止播放。
+          startPlayback: () => {
+            if (get().isPlaying) return;
             const limit = TIME_CONSTANTS.MINUTES_PER_DAY;
-            const clampedOffset = Math.max(-limit, Math.min(limit, offset));
-            const anchorTime = get().anchorTime ?? nowInBaseZone();
+            const startOffset =
+              get().timeOffset >= limit ? 0 : get().timeOffset;
+            const startedAt = Date.now();
 
-            get().stopRealTimeMode();
-            set({
-              anchorTime,
-              timeOffset: clampedOffset,
-              baseTime: anchorTime.plus({ minutes: clampedOffset }),
-              isRealTime: false,
-            });
+            moveTo(get().dayOffset, startOffset);
+            set({ isPlaying: true });
 
-            get().updateCityTimes();
+            // 按真实经过的时间推算位置，掉帧时不会变慢
+            playbackInterval = setInterval(() => {
+              const seconds = (Date.now() - startedAt) / 1000;
+              const offset = clampTimeOffset(
+                Math.round(
+                  startOffset +
+                    seconds * TIME_CONSTANTS.PLAYBACK_MINUTES_PER_SECOND
+                )
+              );
+              moveTo(get().dayOffset, offset);
+              if (offset >= limit) get().stopPlayback();
+            }, PLAYBACK_INTERVAL);
+          },
+
+          stopPlayback: () => {
+            if (playbackInterval) {
+              clearInterval(playbackInterval);
+              playbackInterval = null;
+            }
+            if (get().isPlaying) set({ isPlaying: false });
           },
 
           resetToRealTime: () => {
+            get().stopPlayback();
             set({
               timeOffset: 0,
+              dayOffset: 0,
               anchorTime: null,
               isRealTime: true,
               baseTime: nowInBaseZone(),
@@ -429,6 +504,7 @@ useTimeStore.getState().updateCityTimes();
 // 热更新时清掉旧模块的定时器，避免叠加
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
+    useTimeStore.getState().stopPlayback();
     useTimeStore.getState().stopRealTimeMode();
   });
 }
