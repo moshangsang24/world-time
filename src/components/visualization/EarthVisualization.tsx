@@ -16,13 +16,13 @@ import { useSettingsStore } from '@store/settingsStore';
 import { useTimeState } from '@hooks/useTimeState';
 import { useSunPosition } from '@hooks/useSunPosition';
 import { useScrollControl } from '@hooks/useScrollControl';
-import { LoadingSpinner } from '@components/common/LoadingSpinner';
 import { SunPositionCalculator } from '@utils/sunCalculations';
 import { MoonPhaseIcon } from '@components/common/MoonPhaseIcon';
 import { MoonCalculator } from '@utils/moonCalculations';
 import type { CityTimeData } from '@/types/time';
 import type { SunPosition } from '@/types/geography';
 import { WorldMap2D, type WorldMap2DHandle } from './WorldMap2D';
+import { GlobePoster } from './globe/GlobePoster';
 import { useViewTransition } from './useViewTransition';
 import { useImmersive } from '@hooks/useImmersive';
 
@@ -98,12 +98,6 @@ const MOON_VIEWS: typeof GLOBE_VIEWS = [
   { value: 'moon', label: '看月亮' },
   { value: 'from-moon', label: '从月亮看' },
 ];
-
-const LoadingFallback: React.FC = () => (
-  <div className="w-full h-full flex items-center justify-center bg-slate-950">
-    <LoadingSpinner size="lg" color="white" />
-  </div>
-);
 
 interface ToggleProps<T extends string> {
   label: string;
@@ -217,6 +211,17 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
   const transition = useViewTransition(view, globeError !== null);
   usePreloadGlobe(view === '2d');
 
+  // 打开网页直接是 3D 时，先用占位地球顶着
+  const [poster, setPoster] = useState<'shown' | 'leaving' | 'gone'>(
+    view === '3d' ? 'shown' : 'gone'
+  );
+  const removePoster = useCallback(() => setPoster('gone'), []);
+  const { handleShown } = transition;
+  const handleGlobeShown = useCallback(() => {
+    handleShown();
+    setPoster(current => (current === 'shown' ? 'leaving' : current));
+  }, [handleShown]);
+
   const { immersive, toggleImmersive } = useImmersive();
   const idle = useVisualizationStore(state => state.idle);
   const fade = `transition-opacity duration-300 ${
@@ -277,9 +282,7 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
       )}
       {transition.globeMounted && (
         <GlobeErrorBoundary onError={setGlobeError}>
-          <Suspense
-            fallback={transition.startFlat ? null : <LoadingFallback />}
-          >
+          <Suspense fallback={null}>
             <Globe3D
               cities={cities}
               selectedCity={selectedCity}
@@ -288,11 +291,14 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
               shape={view === '3d' ? 'globe' : 'map'}
               startFlat={transition.startFlat}
               captureMap={captureMap}
-              onShown={transition.handleShown}
+              onShown={handleGlobeShown}
               onMorphEnd={transition.handleMorphEnd}
             />
           </Suspense>
         </GlobeErrorBoundary>
+      )}
+      {poster !== 'gone' && !globeError && (
+        <GlobePoster leaving={poster === 'leaving'} onGone={removePoster} />
       )}
 
       <button
@@ -349,7 +355,9 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
             )}
           </div>
         </div>
-        {transition.pending && <PendingHint />}
+        {(transition.pending || (poster === 'shown' && !globeError)) && (
+          <PendingHint />
+        )}
         {globeError && (
           <div
             role="status"

@@ -6,7 +6,6 @@ import React, {
   useState,
 } from 'react';
 import { Home, Minus, Moon, Plus } from 'lucide-react';
-import { LoadingSpinner } from '@components/common/LoadingSpinner';
 import { MoonPhaseIcon } from '@components/common/MoonPhaseIcon';
 import { useMoon } from '@hooks/useMoon';
 import { useSunPosition } from '@hooks/useSunPosition';
@@ -17,6 +16,7 @@ import { SunPositionCalculator } from '@utils/sunCalculations';
 import type { CityTimeData } from '@/types/time';
 import { GlobeScene, type GlobeMarker } from './GlobeScene';
 import { HOUR_RING_INNER } from './sceneObjects';
+import { homeView } from './framing';
 import { MoonInfo } from './MoonInfo';
 import { useGlobeGestures } from './useGlobeGestures';
 
@@ -77,9 +77,10 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   const baseLatitude = baseCity?.latitude ?? null;
   const baseLongitude = baseCity?.longitude ?? null;
 
-  // 没有基准城市（跟随设备且列表里没有同时区城市）时，按时区偏移估个经度
-  const homeAzimuth = baseLongitude ?? baseOffset / 4;
-  const homeElevation = (baseLatitude ?? 30) * 0.7;
+  const { azimuth: homeAzimuth, elevation: homeElevation } = homeView(
+    baseCity,
+    baseOffset
+  );
   const home = useMemo(
     () => ({ azimuth: homeAzimuth, elevation: homeElevation }),
     [homeAzimuth, homeElevation]
@@ -390,13 +391,6 @@ export const Globe3D: React.FC<Globe3DProps> = ({
           </div>
         )}
       </div>
-
-      {!ready && !startFlat && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-          <LoadingSpinner size="lg" color="white" />
-          <p className="mt-4 text-sm text-slate-300">加载地球中…</p>
-        </div>
-      )}
 
       {showMoon && !lunar && (
         <p

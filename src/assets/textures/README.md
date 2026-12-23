@@ -4,6 +4,7 @@
 |---|---|---|
 | `earth-day*.webp` | 白天卫星图 | NASA Blue Marble: Next Generation（2004 年 12 月，含地形与海底） |
 | `earth-lights*.webp` | 城市灯光（灰度） | NASA Black Marble，去掉了底图颜色，只留灯光 |
+| `earth-poster.webp` | 加载时的占位图 256×256：上半白天（已叠加海色），下半灯光 | 由上面两张的小图和水面遮罩缩成，构建时内嵌进首屏包 |
 | `earth-relief.webp` | 地形高度（灰度） | `three-globe` 示例素材 `earth-topology.png` |
 | `earth-water.webp` | 水面遮罩（海白陆黑） | 用 `world-atlas` 的 Natural Earth 1:50m 陆地数据生成 |
 | `moon.webp`、`moon-small.webp` | 月面颜色 | NASA SVS 4720 “CGI Moon Kit”（月球勘测轨道器 LROC 影像，公有领域） |

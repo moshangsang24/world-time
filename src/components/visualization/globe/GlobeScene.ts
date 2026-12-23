@@ -35,6 +35,7 @@ import moonSlopesUrl from '@/assets/textures/moon-slopes.webp';
 import type { MoonPosition, SunPosition } from '@/types/geography';
 import type { GlobeMode } from '@store/visualizationStore';
 import { CoordinateUtils } from '@utils/coordinateUtils';
+import { BACKGROUND, FIELD_OF_VIEW, earthFitDistance } from './framing';
 import { MathUtils } from '@utils/mathUtils';
 import {
   EARTH_FRAME,
@@ -99,7 +100,6 @@ interface GlobeSceneOptions {
   onMorphEnd: (shape: 'map' | 'globe') => void;
 }
 
-const FIELD_OF_VIEW = 32;
 const MIN_ZOOM = 0.42;
 const MAX_ZOOM = 1.7;
 const MAX_ELEVATION = 86;
@@ -116,13 +116,32 @@ const MORPH_DURATION = 1700;
 /** 太阳位置追上目标的时间常数（毫秒） */
 const SUN_SMOOTHING = 110;
 const RADIANS = Math.PI / 180;
-const BACKGROUND = 0x02040b;
+/** 放大到这个程度，低清地球图就看得出模糊了 */
+const DETAIL_ZOOM = 0.85;
 
 const easeInOut = (t: number): number =>
   t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 
 const clampElevation = (elevation: number) =>
   MathUtils.clamp(elevation, -MAX_ELEVATION, MAX_ELEVATION);
+
+const prefersLessData = (): boolean => {
+  const { connection } = navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  };
+  return Boolean(
+    connection?.saveData || /2g|3g/.test(connection?.effectiveType ?? '')
+  );
+};
+
+// Safari 没有 requestIdleCallback
+const whenIdle = (callback: () => void) => {
+  if ('requestIdleCallback' in window) {
+    window.requestIdleCallback(callback, { timeout: 2000 });
+  } else {
+    setTimeout(callback, 600);
+  }
+};
 
 /**
  * 3D 地球场景。只在时间、视角或标记变化时重绘，静止时不占用显卡。
@@ -152,6 +171,8 @@ export class GlobeScene {
   /** 镜头围着转的点 */
   private readonly target = new Vector3();
   private pendingMorph: (() => void) | null = null;
+  private earthReady = false;
+  private detailOnZoom = false;
   private earthMaterial: ShaderMaterial | null = null;
   private atmosphereMaterial: ShaderMaterial | null = null;
   private basePointer: Group | null = null;
@@ -493,6 +514,7 @@ export class GlobeScene {
     if (this.morph < 1) return;
     this.flight = null;
     this.zoom = MathUtils.clamp(this.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+    if (this.detailOnZoom && this.zoom < DETAIL_ZOOM) this.loadEarthDetail();
     this.invalidate();
   }
 
@@ -567,7 +589,15 @@ export class GlobeScene {
           this.atmosphereMaterial
         )
       );
-      this.invalidate();
+      // 能并行编译着色器时先在后台编译，页面不会卡住
+      if (this.renderer.extensions.has('KHR_parallel_shader_compile')) {
+        await this.renderer.compileAsync(this.scene, this.camera);
+      }
+      if (this.disposed) return;
+      // 第一帧画好了才通知外面换上
+      this.earthReady = true;
+      this.lastFrameTime = performance.now();
+      this.renderFrame();
       this.options.onReady();
       if (this.moonEnabled) void this.loadMoon();
     } catch {
@@ -575,6 +605,14 @@ export class GlobeScene {
       return;
     }
 
+    // 高清图占下载量的一半，不和首屏抢；省流量或网很慢时等放大了再说
+    if (prefersLessData()) this.detailOnZoom = true;
+    else whenIdle(() => this.loadEarthDetail());
+  }
+
+  private loadEarthDetail() {
+    this.detailOnZoom = false;
+    if (this.disposed) return;
     if (this.renderer.capabilities.maxTextureSize < 4096) return;
     // 大图加载失败不影响使用，继续用小图
     void this.upgradeTexture('dayMap', dayUrl, true);
@@ -668,6 +706,8 @@ export class GlobeScene {
   }
 
   private invalidate() {
+    // 地球还没好时外面盖着占位图或 2D 地图，画了也看不见
+    if (!this.earthReady) return;
     if (this.frameHandle !== null || this.disposed) return;
     this.lastFrameTime = performance.now();
     this.frameHandle = requestAnimationFrame(this.renderFrame);
@@ -830,17 +870,8 @@ export class GlobeScene {
     }
   }
 
-  /** 让地球和时刻环刚好放得下的距离；竖屏时只保证放得下地球 */
   private fitDistance(): number {
-    const halfVertical = (FIELD_OF_VIEW / 2) * RADIANS;
-    const halfHorizontal = Math.atan(
-      Math.tan(halfVertical) * this.camera.aspect
-    );
-    const wide = MathUtils.clamp((this.camera.aspect - 0.7) / 0.5, 0, 1);
-    return Math.max(
-      (1.22 + 0.08 * wide) / Math.sin(halfVertical),
-      (1.18 + 0.44 * wide) / Math.sin(halfHorizontal)
-    );
+    return earthFitDistance(this.camera.aspect);
   }
 
   /** 镜头到主角中心的距离 */
@@ -1112,7 +1143,9 @@ export const preloadTextures = (includeMoon: boolean) => {
     lightsUrl,
     ...(includeMoon ? [moonUrl] : []),
   ].forEach(url => {
-    new Image().src = url;
+    const image = new Image();
+    image.crossOrigin = 'anonymous'; // 与 TextureLoader 一致，缓存才能复用
+    image.src = url;
   });
 };
 
