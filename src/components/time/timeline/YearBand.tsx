@@ -4,6 +4,7 @@ import { TIME_CONSTANTS } from '@data/constants';
 import { useElementWidth } from '@hooks/useElementWidth';
 import { SunPositionCalculator } from '@utils/sunCalculations';
 import { MoonCalculator } from '@utils/moonCalculations';
+import { useSettingsStore } from '@store/settingsStore';
 import { MathUtils } from '@utils/mathUtils';
 import { formatDayLength } from './timelineMath';
 
@@ -19,6 +20,8 @@ interface YearBandProps {
 const HEIGHT = 46;
 /** 新月、满月圆点所在的行 */
 const MOON_Y = 54;
+/** 月相那一行占的高度 */
+const MOON_ROW = 16;
 const TOTAL_HEIGHT = 78;
 const LIMIT = TIME_CONSTANTS.MAX_DAY_OFFSET;
 /** 离节气这么近（像素）时吸附过去；点击比拖动更宽松，方便点中文字 */
@@ -35,6 +38,10 @@ export const YearBand: React.FC<YearBandProps> = ({
   latitude,
   onChange,
 }) => {
+  const showMoon = useSettingsStore(state => state.showMoon);
+  // 不显示月相圆点时，月份往上收一行
+  const lift = showMoon ? 0 : MOON_ROW;
+  const totalHeight = TOTAL_HEIGHT - lift;
   const rootRef = useRef<HTMLDivElement>(null);
   const width = useElementWidth(rootRef);
   const pointer = useRef<{ startX: number; moved: boolean } | null>(null);
@@ -45,9 +52,9 @@ export const YearBand: React.FC<YearBandProps> = ({
     const noon = today.set({ hour: 12, minute: 0, second: 0, millisecond: 0 });
     const first = noon.minus({ days: LIMIT }).startOf('month');
     return {
-      moons: MoonCalculator.findPhases(
-        noon.minus({ days: LIMIT }),
-        LIMIT * 2
+      moons: (showMoon
+        ? MoonCalculator.findPhases(noon.minus({ days: LIMIT }), LIMIT * 2)
+        : []
       ).map(({ id, label, time }) => ({
         id,
         label,
@@ -76,7 +83,7 @@ export const YearBand: React.FC<YearBandProps> = ({
     };
     // 同一天内不变
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dayKey, today.zoneName, latitude]);
+  }, [dayKey, today.zoneName, latitude, showMoon]);
 
   // 昼长变化小的低纬度城市至少按 4 小时的跨度画，免得把几分钟画成大起伏
   const toY = useMemo(() => {
@@ -127,7 +134,7 @@ export const YearBand: React.FC<YearBandProps> = ({
       aria-valuemax={LIMIT}
       aria-valuenow={dayOffset}
       aria-valuetext={`${date.toFormat('yyyy年M月d日')}${lengthText ? `，${lengthText}` : ''}`}
-      style={{ height: TOTAL_HEIGHT }}
+      style={{ height: totalHeight }}
       className="relative select-none touch-pan-y cursor-pointer rounded-lg outline-none
                  focus-visible:ring-2 focus-visible:ring-primary-500"
       onPointerDown={event => {
@@ -146,7 +153,7 @@ export const YearBand: React.FC<YearBandProps> = ({
         if (pointer.current && !pointer.current.moved) {
           const y =
             event.clientY - event.currentTarget.getBoundingClientRect().top;
-          const onMoonRow = y > HEIGHT && y < MOON_Y + 8;
+          const onMoonRow = showMoon && y > HEIGHT && y < MOON_Y + 8;
           moveTo(
             event.clientX,
             onMoonRow ? MOON_SNAP : TAP_SNAP,
@@ -169,7 +176,7 @@ export const YearBand: React.FC<YearBandProps> = ({
       }}
     >
       {width > 0 && (
-        <svg aria-hidden width={width} height={TOTAL_HEIGHT} className="block overflow-hidden">
+        <svg aria-hidden width={width} height={totalHeight} className="block overflow-hidden">
           <defs>
             <clipPath id="year-band-clip">
               <rect width={width} height={HEIGHT} rx={8} />
@@ -215,7 +222,7 @@ export const YearBand: React.FC<YearBandProps> = ({
               <text
                 key={`${month}-${from}`}
                 x={x}
-                y={74}
+                y={74 - lift}
                 textAnchor="middle"
                 className="text-[11px] fill-gray-500 dark:fill-gray-400"
               >

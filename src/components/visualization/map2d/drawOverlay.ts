@@ -11,8 +11,8 @@ import { project, type MapPoint, type MapViewport } from './projection';
 
 export interface OverlayOptions {
   sunPosition: SunPosition;
-  moonPosition: MoonPosition;
-  moonElongation: number;
+  /** null：设置里关掉了月亮 */
+  moon: { position: MoonPosition; elongation: number } | null;
   boundary: DayNightBoundary;
   cities: CityTimeData[];
   selectedCityId: string | null;
@@ -94,11 +94,11 @@ const drawSun = (
 const drawMoon = (
   ctx: CanvasRenderingContext2D,
   viewport: MapViewport,
-  { moonPosition, moonElongation }: OverlayOptions
+  { position, elongation }: NonNullable<OverlayOptions['moon']>
 ) => {
   const { x, y } = project(
-    moonPosition.declination,
-    moonPosition.longitude,
+    position.declination,
+    position.longitude,
     viewport
   );
 
@@ -107,7 +107,7 @@ const drawMoon = (
   ctx.fillStyle = '#2b3548';
   ctx.fill();
   ctx.fillStyle = '#f1f5f9';
-  ctx.fill(new Path2D(moonLitPath(x, y, 8, moonElongation)));
+  ctx.fill(new Path2D(moonLitPath(x, y, 8, elongation)));
   ctx.strokeStyle = 'rgba(203, 213, 225, 0.9)';
   ctx.lineWidth = 1;
   ctx.stroke();
@@ -298,7 +298,7 @@ export const drawOverlay = (
 
   drawTerminator(ctx, viewport, options.boundary, options.palette);
   drawSun(ctx, viewport, options.sunPosition);
-  drawMoon(ctx, viewport, options);
+  if (options.moon) drawMoon(ctx, viewport, options.moon);
   drawHourScale(ctx, viewport, options.utcTime);
   drawCities(ctx, viewport, options);
 

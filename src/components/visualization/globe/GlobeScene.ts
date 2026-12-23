@@ -143,6 +143,8 @@ export class GlobeScene {
   private readonly hourRing: Group;
   private readonly axis: Group;
   private moon: Mesh<SphereGeometry, ShaderMaterial> | null = null;
+  private moonEnabled: boolean;
+  private moonRequested = false;
   private moonOpacity = 0;
   /** 0 月球在地球旁，1 月球被推远、成为主角 */
   private moonFocus = 0;
@@ -202,6 +204,7 @@ export class GlobeScene {
       moon: MoonPosition;
       mode: GlobeMode;
       home: ViewAngles;
+      showMoon: boolean;
     },
     private readonly options: GlobeSceneOptions
   ) {
@@ -228,6 +231,7 @@ export class GlobeScene {
     this.displayedMoon = initial.moon;
     this.targetMoon = initial.moon;
     this.mode = initial.mode;
+    this.moonEnabled = initial.showMoon;
     this.views = {
       earth: { ...initial.home },
       space: { ...SPACE_HOME },
@@ -265,6 +269,15 @@ export class GlobeScene {
       this.displayedSun = sun;
       this.displayedMoon = moon;
     }
+    this.invalidate();
+  }
+
+  /** 打开时才下载月面贴图；关闭后留在显存里，再打开不用重新加载 */
+  setMoonEnabled(enabled: boolean) {
+    if (enabled === this.moonEnabled) return;
+    this.moonEnabled = enabled;
+    // 地球还没好时，由 loadEarth 接着加载
+    if (enabled && this.earthMaterial) void this.loadMoon();
     this.invalidate();
   }
 
@@ -556,7 +569,7 @@ export class GlobeScene {
       );
       this.invalidate();
       this.options.onReady();
-      void this.loadMoon();
+      if (this.moonEnabled) void this.loadMoon();
     } catch {
       if (!this.disposed) this.options.onError('地球贴图加载失败');
       return;
@@ -570,6 +583,8 @@ export class GlobeScene {
 
   /** 月球不是必需的，加载失败就不显示 */
   private async loadMoon() {
+    if (this.moonRequested) return;
+    this.moonRequested = true;
     try {
       const texture = await this.loadTexture(moonUrl, true);
       if (this.disposed) {
@@ -587,7 +602,8 @@ export class GlobeScene {
       if (this.mode === 'moon') void this.loadMoonDetail();
       this.invalidate();
     } catch {
-      // 没有月球也能用
+      // 没有月球也能用，重新打开开关时再试
+      this.moonRequested = false;
     }
   }
 
@@ -946,7 +962,9 @@ export class GlobeScene {
       this.camera.position
     );
     // 作为主角时不淡出
-    const opacity = factor * MathUtils.lerp(visibility, 1, this.moonFocus);
+    const opacity = this.moonEnabled
+      ? factor * MathUtils.lerp(visibility, 1, this.moonFocus)
+      : 0;
     this.moonOpacity = opacity;
     this.moon.visible = opacity > 0;
     this.moon.material.uniforms.opacity.value = opacity;
@@ -1084,7 +1102,7 @@ export class GlobeScene {
 }
 
 /** 提前把贴图放进浏览器缓存，切到 3D 时不用等 */
-export const preloadTextures = () => {
+export const preloadTextures = (includeMoon: boolean) => {
   [
     daySmallUrl,
     lightsSmallUrl,
@@ -1092,7 +1110,7 @@ export const preloadTextures = () => {
     waterUrl,
     dayUrl,
     lightsUrl,
-    moonUrl,
+    ...(includeMoon ? [moonUrl] : []),
   ].forEach(url => {
     new Image().src = url;
   });

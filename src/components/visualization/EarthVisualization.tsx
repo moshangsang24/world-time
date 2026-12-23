@@ -8,7 +8,10 @@ import React, {
   useState,
 } from 'react';
 import { Maximize, Minimize } from 'lucide-react';
-import { useVisualizationStore } from '@store/visualizationStore';
+import {
+  useVisualizationStore,
+  type GlobeMode,
+} from '@store/visualizationStore';
 import { useSettingsStore } from '@store/settingsStore';
 import { useTimeState } from '@hooks/useTimeState';
 import { useSunPosition } from '@hooks/useSunPosition';
@@ -60,7 +63,8 @@ const usePreloadGlobe = (enabled: boolean) => {
     if (!enabled || connection?.saveData) return;
     const timer = setTimeout(() => {
       Promise.all([import('./globe/GlobeScene'), loadGlobe()]).then(
-        ([{ preloadTextures }]) => preloadTextures(),
+        ([{ preloadTextures }]) =>
+          preloadTextures(useSettingsStore.getState().showMoon),
         () => undefined // 真正切换时会再试，并给出提示
       );
     }, 1500);
@@ -84,6 +88,16 @@ const PendingHint: React.FC = () => {
     </div>
   ) : null;
 };
+
+const GLOBE_VIEWS: ReadonlyArray<{ value: GlobeMode; label: string }> = [
+  { value: 'earth', label: '地面' },
+  { value: 'space', label: '太空' },
+];
+/** 设置里打开月亮后才有 */
+const MOON_VIEWS: typeof GLOBE_VIEWS = [
+  { value: 'moon', label: '看月亮' },
+  { value: 'from-moon', label: '从月亮看' },
+];
 
 const LoadingFallback: React.FC = () => (
   <div className="w-full h-full flex items-center justify-center bg-slate-950">
@@ -191,6 +205,7 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
   const preferredView = useSettingsStore(state => state.preferredView);
   const setPreferredView = useSettingsStore(state => state.setPreferredView);
 
+  const showMoon = useSettingsStore(state => state.showMoon);
   const mapStyle = useSettingsStore(state => state.mapStyle);
   const setMapStyle = useSettingsStore(state => state.setMapStyle);
 
@@ -224,10 +239,14 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
 
   const captureMap = useCallback(() => mapRef.current?.capture() ?? null, []);
 
-  // 3D 出错退回 2D 时也要离开"看月亮"，否则时间条仍是按月的
+  // 3D 出错退回 2D 时也要离开"看月亮"，否则时间条仍是按月的；
+  // 关掉月亮时两个月球视角都要离开
   useEffect(() => {
-    if (view === '2d' && globeMode === 'moon') setGlobeMode('earth');
-  }, [view, globeMode, setGlobeMode]);
+    const lunar = globeMode === 'moon' || globeMode === 'from-moon';
+    if ((view === '2d' && globeMode === 'moon') || (!showMoon && lunar)) {
+      setGlobeMode('earth');
+    }
+  }, [view, globeMode, setGlobeMode, showMoon]);
 
   const city = cities.find(item => item.id === selectedCity);
 
@@ -315,12 +334,7 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
                 label="3D 视角"
                 value={globeMode}
                 onChange={setGlobeMode}
-                options={[
-                  { value: 'earth', label: '地面' },
-                  { value: 'space', label: '太空' },
-                  { value: 'moon', label: '看月亮' },
-                  { value: 'from-moon', label: '从月亮看' },
-                ]}
+                options={showMoon ? [...GLOBE_VIEWS, ...MOON_VIEWS] : GLOBE_VIEWS}
               />
             ) : (
               <Toggle
@@ -377,7 +391,7 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
           <p className="text-xs text-amber-200/90 mt-1">
             {describeSolarTime(city, sunPosition)}
           </p>
-          <CityMoon city={city} />
+          {showMoon && <CityMoon city={city} />}
           <p className="hidden md:block text-xs text-gray-400 mt-1">
             {city.latitude.toFixed(2)}°, {city.longitude.toFixed(2)}°
           </p>
