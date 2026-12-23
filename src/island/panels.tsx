@@ -8,6 +8,7 @@ import {
   Droplet,
   Eye,
   Mountain,
+  Orbit,
   RotateCcw,
   Shovel,
   Waves,
@@ -134,6 +135,15 @@ export const ActionBar: React.FC<ActionBarProps> = ({
           </span>
         </button>
       ))}
+      <a
+        href={`${homeUrl}chaos/`}
+        aria-label="混沌实验室"
+        title="混沌实验室"
+        className={style}
+      >
+        <Orbit className="h-4 w-4" />
+        <span className="hidden lg:inline">混沌</span>
+      </a>
       <a href={homeUrl} aria-label="世界时间" title="世界时间" className={style}>
         <Clock className="h-4 w-4" />
         <span className="hidden lg:inline">世界时间</span>

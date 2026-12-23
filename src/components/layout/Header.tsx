@@ -1,5 +1,5 @@
 import React from 'react';
-import { Globe, Settings, Info, Moon, Mountain, Sun } from 'lucide-react';
+import { Globe, Settings, Info, Moon, Mountain, Orbit, Sun } from 'lucide-react';
 import { useTimeState } from '@hooks/useTimeState';
 import { useSettingsStore } from '@store/settingsStore';
 import { Button } from '@components/common/Button';
@@ -58,7 +58,17 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* 右侧 - 控制按钮 */}
       <div className="flex items-center space-x-2">
-        {/* 造岛是另一个页面 */}
+        {/* 造岛、混沌实验室是另外两个页面 */}
+        <a
+          href={`${import.meta.env.BASE_URL}chaos/`}
+          title="混沌实验室"
+          aria-label="混沌实验室"
+          className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm text-gray-700 hover:bg-gray-100
+                     dark:text-gray-300 dark:hover:bg-gray-800"
+        >
+          <Orbit className="h-4 w-4" />
+          <span className="hidden md:inline">混沌</span>
+        </a>
         <a
           href={`${import.meta.env.BASE_URL}island/`}
           title="造一座岛"

@@ -22,7 +22,7 @@ const preloadGlobe = (): Plugin => {
     transformIndexHtml: {
       order: 'post',
       handler(html, { bundle, path: page }) {
-        // 造岛页不用地球
+        // 其他页面不用地球
         if (page !== '/index.html') return html
         const files = Object.keys(bundle ?? {}).filter(file =>
           GLOBE_FILES.test(file)
@@ -65,6 +65,7 @@ export default defineConfig({
       input: {
         main: path.resolve(__dirname, 'index.html'),
         island: path.resolve(__dirname, 'island/index.html'),
+        chaos: path.resolve(__dirname, 'chaos/index.html'),
       },
       output: {
         manualChunks: {

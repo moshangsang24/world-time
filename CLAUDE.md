@@ -90,6 +90,16 @@ src/hooks/  src/store/  src/utils/  src/data/  src/types/
 - `scene/`：高度和河流放进一张浮点贴图，顶点、法线、颜色都在着色器里算（`materials.ts`）；网格每边 512，触屏设备 384。按需重绘，下雨时才连续画。
 - 笔刷的速度随高度变化时必须平缓，突变会在坡上撑出台阶。
 
+## 混沌实验室（`src/chaos/`，网址 `/chaos/`）
+
+独立页面，不用 three，自己写了很小的 WebGL2 画笔。方案见 `docs/混沌实验室方案.md`。
+
+- `core/`：物理计算，纯函数，有测试。`pendulum.ts` 双摆、`bodies.ts` 三体（步长随距离变小，测试核对能量守恒）、`magnets.ts` 磁铁摆、`lorenz.ts`、`divergence.ts` 分歧曲线。
+- `render/maps.ts` 是双摆和磁铁摆方程的 GLSL 版，**和 `core/` 要一起改**。`GridMap.ts` 在显卡里分帧迭代、按帧率调整每帧步数，需要 `EXT_color_buffer_float`，不支持时只隐藏地图。
+- `Painter.ts`：坐标是 CSS 像素；输出 alpha 为 0 就是叠加发光，`solid` 才会盖住底下的东西。
+- `experiments/`：每个实验实现 `Experiment` 接口；加新实验时在 `ChaosLab.create`、`layout.ts`、`panels.tsx` 各加一处。实验时间除以 `speed` 才是界面上的秒数。
+- `ChaosLab.ts` 管时钟、画布、地图和当前实验，React 用 `useSyncExternalStore` 订阅；当前实验记在网址的 `#` 后面。
+
 ## 状态管理与数据流
 
 三份 Zustand store，互不直接调用，跨 store 的聚合放在 hooks 里。
