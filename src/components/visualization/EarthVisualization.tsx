@@ -3,6 +3,7 @@ import React, {
   lazy,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -14,6 +15,8 @@ import { useSunPosition } from '@hooks/useSunPosition';
 import { useScrollControl } from '@hooks/useScrollControl';
 import { LoadingSpinner } from '@components/common/LoadingSpinner';
 import { SunPositionCalculator } from '@utils/sunCalculations';
+import { MoonPhaseIcon } from '@components/common/MoonPhaseIcon';
+import { MoonCalculator } from '@utils/moonCalculations';
 import type { CityTimeData } from '@/types/time';
 import type { SunPosition } from '@/types/geography';
 import { WorldMap2D, type WorldMap2DHandle } from './WorldMap2D';
@@ -137,6 +140,43 @@ const describeSolarTime = (city: CityTimeData, sun: SunPosition): string => {
     hours > 0 && rest > 0 ? ' ' : ''
   }${rest > 0 ? `${rest} 分钟` : ''}`;
   return `太阳时比钟表${minutes > 0 ? '快' : '慢'} ${amount}`;
+};
+
+/** 选中城市当天的月相和月出月落 */
+const CityMoon: React.FC<{ city: CityTimeData }> = ({ city }) => {
+  const { currentTime, latitude, longitude } = city;
+  const phase = useMemo(
+    () => MoonCalculator.calculatePhase(currentTime),
+    [currentTime]
+  );
+
+  const day = currentTime.toISODate();
+  const { rise, set } = useMemo(
+    () => MoonCalculator.moonTimesFor(currentTime, latitude, longitude),
+    // 同一天内不变
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [day, currentTime.zoneName, latitude, longitude]
+  );
+  // 月亮每天晚约 50 分钟，有的日子没有月出或没有月落
+  const events = [
+    { label: '月出', time: rise },
+    { label: '月落', time: set },
+  ]
+    .filter(event => event.time !== null)
+    .sort((a, b) => a.time!.toMillis() - b.time!.toMillis())
+    .map(event => `${event.label} ${event.time!.toFormat('HH:mm')}`);
+
+  return (
+    <div className="flex items-start gap-1.5 mt-1.5 text-xs text-slate-200">
+      <MoonPhaseIcon elongation={phase.elongation} />
+      <div>
+        {phase.name} {Math.round(phase.fraction * 100)}%
+        {events.length > 0 && (
+          <div className="text-gray-400">{events.join(' · ')}</div>
+        )}
+      </div>
+    </div>
+  );
 };
 
 export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
@@ -269,8 +309,9 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
                 value={globeMode}
                 onChange={setGlobeMode}
                 options={[
-                  { value: 'earth', label: '地面视角' },
-                  { value: 'space', label: '太空视角' },
+                  { value: 'earth', label: '地面' },
+                  { value: 'space', label: '太空' },
+                  { value: 'moon', label: '月球' },
                 ]}
               />
             ) : (
@@ -328,6 +369,7 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
           <p className="text-xs text-amber-200/90 mt-1">
             {describeSolarTime(city, sunPosition)}
           </p>
+          <CityMoon city={city} />
           <p className="hidden md:block text-xs text-gray-400 mt-1">
             {city.latitude.toFixed(2)}°, {city.longitude.toFixed(2)}°
           </p>

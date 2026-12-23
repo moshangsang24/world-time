@@ -8,6 +8,7 @@ export interface LabelItem {
   height: number;
   priority: number; // 越大越先占位
   required?: boolean; // 放不下也要显示
+  gap?: number; // 标签离锚点多远；锚点本身是个大物体（月球）时要加大
 }
 
 interface Rect {
@@ -19,29 +20,31 @@ interface Rect {
 
 /** 标签与圆点的间距 */
 const GAP = 10;
-const DOT_RADIUS = 5;
+/** 锚点物体的半径比标签间距小多少 */
+const DOT_MARGIN = 5;
 const SIDES: LabelSide[] = ['right', 'left', 'top', 'bottom'];
 
 /** 标签左上角相对锚点的偏移 */
 export const labelOffset = (
   side: LabelSide,
   width: number,
-  height: number
+  height: number,
+  gap = GAP
 ): { x: number; y: number } => {
   switch (side) {
     case 'left':
-      return { x: -GAP - width, y: -height / 2 };
+      return { x: -gap - width, y: -height / 2 };
     case 'top':
-      return { x: -width / 2, y: -GAP - height };
+      return { x: -width / 2, y: -gap - height };
     case 'bottom':
-      return { x: -width / 2, y: GAP };
+      return { x: -width / 2, y: gap };
     default:
-      return { x: GAP, y: -height / 2 };
+      return { x: gap, y: -height / 2 };
   }
 };
 
 const toRect = (item: LabelItem, side: LabelSide): Rect => {
-  const offset = labelOffset(side, item.width, item.height);
+  const offset = labelOffset(side, item.width, item.height, item.gap);
   const left = item.x + offset.x;
   const top = item.y + offset.y;
   return { left, top, right: left + item.width, bottom: top + item.height };
@@ -85,16 +88,18 @@ export const layoutLabels = (
       if (!inside || occupied.some(other => overlaps(rect, other))) {
         return false;
       }
-      return !items.some(
-        other =>
+      return !items.some(other => {
+        const radius = (other.gap ?? GAP) - DOT_MARGIN;
+        return (
           other.id !== item.id &&
           overlaps(rect, {
-            left: other.x - DOT_RADIUS,
-            top: other.y - DOT_RADIUS,
-            right: other.x + DOT_RADIUS,
-            bottom: other.y + DOT_RADIUS,
+            left: other.x - radius,
+            top: other.y - radius,
+            right: other.x + radius,
+            bottom: other.y + radius,
           })
-      );
+        );
+      });
     });
 
     const finalSide = side ?? (item.required ? candidates[0] : undefined);

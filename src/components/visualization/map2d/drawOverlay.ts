@@ -1,11 +1,18 @@
 import type { DateTime } from 'luxon';
-import type { DayNightBoundary, SunPosition } from '@/types/geography';
+import type {
+  DayNightBoundary,
+  MoonPosition,
+  SunPosition,
+} from '@/types/geography';
+import { moonLitPath } from '@utils/moonCalculations';
 import type { CityTimeData } from '@/types/time';
 import { MARKER_COLORS, type MapPalette } from './palette';
 import { project, type MapPoint, type MapViewport } from './projection';
 
 export interface OverlayOptions {
   sunPosition: SunPosition;
+  moonPosition: MoonPosition;
+  moonElongation: number;
   boundary: DayNightBoundary;
   cities: CityTimeData[];
   selectedCityId: string | null;
@@ -80,6 +87,29 @@ const drawSun = (
   ctx.fill();
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 2;
+  ctx.stroke();
+};
+
+/** 月相图标画在月球正下方的地点 */
+const drawMoon = (
+  ctx: CanvasRenderingContext2D,
+  viewport: MapViewport,
+  { moonPosition, moonElongation }: OverlayOptions
+) => {
+  const { x, y } = project(
+    moonPosition.declination,
+    moonPosition.longitude,
+    viewport
+  );
+
+  ctx.beginPath();
+  ctx.arc(x, y, 8, 0, 2 * Math.PI);
+  ctx.fillStyle = '#2b3548';
+  ctx.fill();
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fill(new Path2D(moonLitPath(x, y, 8, moonElongation)));
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.9)';
+  ctx.lineWidth = 1;
   ctx.stroke();
 };
 
@@ -268,6 +298,7 @@ export const drawOverlay = (
 
   drawTerminator(ctx, viewport, options.boundary, options.palette);
   drawSun(ctx, viewport, options.sunPosition);
+  drawMoon(ctx, viewport, options);
   drawHourScale(ctx, viewport, options.utcTime);
   drawCities(ctx, viewport, options);
 

@@ -53,6 +53,7 @@ main.tsx → App → MainLayout
   - **场景坐标固定在地球上**，地球不自转；动的是太阳方向、星空、时刻环和太空视角的相机。坐标与昼夜计算都在 `astronomy.ts`（纯函数，有测试）。
   - 着色器里的 `sinAltitude` 必须与 `SunPositionCalculator.altitudeAt` 一致，光照向量不要混用视图空间法线。
   - `labelLayout.ts`：标签避让（纯函数）；`sceneObjects.ts`：星空、时刻环、指针、地轴；`earthMaterial.ts`：着色器；`useGlobeGestures.ts`：拖动、捏合、点击、双击、`Ctrl`+滚轮。
+  - 月球：`moonMaterial.ts` 的 `MOON_DISTANCE` 是缩短后的画面距离；转到镜头和地球之间时由 `moonVisibility` 淡出。`GlobeMode` 的 `moon` 用 `lunarFrame`，此时隐藏时刻环和指针。
   - 出错（无 WebGL、贴图失败、上下文丢失）由 `EarthVisualization` 退回 2D，不改 `preferredView`。
 - **时间控制条**（`components/time/timeline/`）：
   - 指针固定在正中，拖的是带子（`useTapeDrag`），所以向左拖时间前进；可见范围由 `visibleHours(width)` 决定。
@@ -114,6 +115,7 @@ Hooks 分工：
 - `CityData.utcOffset` 单位是**小时**，是标准时、**不随夏令时变化**，只是静态参考数据。排序、分组、时差一律用当前真实偏移：`currentTime.offset / 60`、`toFormat('ZZ')` 或 `TimeCalculator.differenceFromZone`。
 - 太阳位置来自 `utils/sunCalculations.ts` 的 NOAA 算法（`SunPositionCalculator`），测试里用 `suncalc` 做对照。`SunPosition.declination` / `longitude` 就是直射点的纬度 / 经度，单位是**度**；`suncalc` 返回的是**弧度**。
 - 某地太阳高度角用 `SunPositionCalculator.altitudeAt(lat, lng, sunPosition)`；晨昏线用 `calculateDayNightBoundary`（按经度采样，用 `atan` 而不是 `atan2`）。
+- 月球用 `utils/moonCalculations.ts`（`MoonCalculator`），误差约 0.1°；**不要用 `suncalc` 的月球函数**，它误差可达 2–3°。组件里用 `useMoon()`。月相图标统一用 `moonLitPath`（SVG 和 canvas 共用）/ `MoonPhaseIcon`，表示从地球北半球看到的样子。
 - 白昼阈值：太阳高度角 `> -0.833°`。
 - 日出日落用 `SunPositionCalculator.sunTimesFor(cityTime, lat, lng)`（内部用 `suncalc`），按城市当地日期计算，极昼 / 极夜时返回 `polar`。
 - 城市的 `isDaytime` 在 `timeStore.updateCityTimes()` 里统一计算，`useTimeStore().cities` 和 `useTimeState().cities` 都可以直接用，不要在组件里另算一套。

@@ -5,8 +5,10 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Home, Minus, Plus } from 'lucide-react';
+import { Home, Minus, Moon, Plus } from 'lucide-react';
 import { LoadingSpinner } from '@components/common/LoadingSpinner';
+import { MoonPhaseIcon } from '@components/common/MoonPhaseIcon';
+import { useMoon } from '@hooks/useMoon';
 import { useSunPosition } from '@hooks/useSunPosition';
 import { useTimeStore } from '@store/timeStore';
 import { useVisualizationStore } from '@store/visualizationStore';
@@ -59,6 +61,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   const [settled, setSettled] = useState(!startFlat);
 
   const { sunPosition } = useSunPosition();
+  const { moonPosition, moonPhase } = useMoon();
   const baseCityId = useTimeStore(state => state.baseZone.cityId);
   const baseOffset = useTimeStore(state => state.baseTime.offset);
   const mode = useVisualizationStore(state => state.globeMode);
@@ -78,7 +81,12 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   );
 
   // 场景只创建一次，初始值从 ref 取；之后的变化由下面各个 effect 推进去
-  const initialRef = useRef({ sun: sunPosition, mode, home });
+  const initialRef = useRef({
+    sun: sunPosition,
+    moon: moonPosition,
+    mode,
+    home,
+  });
   const latest = useRef({ onError, onShown, onMorphEnd, captureMap, shape });
   latest.current = { onError, onShown, onMorphEnd, captureMap, shape };
   const startFlatRef = useRef(startFlat);
@@ -126,7 +134,10 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     };
   }, []);
 
-  useEffect(() => sceneRef.current?.setSun(sunPosition), [sunPosition]);
+  useEffect(
+    () => sceneRef.current?.setSky(sunPosition, moonPosition),
+    [sunPosition, moonPosition]
+  );
   useEffect(() => sceneRef.current?.setMode(mode), [mode]);
 
   // 目标形状变化：等 2D 地图画好再开始摊平；途中反悔就从当前形状往回走
@@ -193,6 +204,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     };
 
     add({ id: 'sun', anchor: 'sun', priority: 0 });
+    add({ id: 'moon', anchor: 'moon', priority: 1.6 });
     for (const city of cities) {
       const isBase = city.id === baseCityId;
       const isSelected = city.id === selectedCity;
@@ -203,7 +215,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
         required: isSelected || isBase,
       });
     }
-    if (baseLongitude !== null) {
+    if (baseLongitude !== null && mode !== 'moon') {
       add({
         id: 'solar-time',
         anchor: {
@@ -215,7 +227,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
       });
     }
     sceneRef.current?.setMarkers(markers);
-  }, [cities, baseCityId, selectedCity, baseLongitude]);
+  }, [cities, baseCityId, selectedCity, baseLongitude, mode, moonPhase]);
 
   const handleTap = useCallback(
     (cityId: string | null) => {
@@ -243,6 +255,16 @@ export const Globe3D: React.FC<Globe3DProps> = ({
       icon: Home,
       onClick: () => sceneRef.current?.flyHome(),
     },
+    // 月球视角下镜头就在月球上，没有可找的
+    ...(mode === 'moon'
+      ? []
+      : [
+          {
+            label: '找月亮',
+            icon: Moon,
+            onClick: () => sceneRef.current?.flyToMoon(),
+          },
+        ]),
   ];
 
   return (
@@ -270,6 +292,21 @@ export const Globe3D: React.FC<Globe3DProps> = ({
             className="absolute -left-1.5 -top-1.5 w-3 h-3 rounded-full bg-yellow-200
                        ring-4 ring-yellow-300/30"
           />
+        </div>
+
+        <div data-marker="moon" className="invisible absolute left-0 top-0">
+          <span
+            data-chip
+            className="absolute left-0 top-0 flex items-center gap-1.5 whitespace-nowrap rounded-md
+                       border border-white/15 bg-slate-900/70 px-2 py-0.5 text-xs text-slate-100"
+          >
+            {/* 从侧面看月球总是半明半暗，图标给出从地球看到的样子 */}
+            <MoonPhaseIcon elongation={moonPhase.elongation} />
+            {moonPhase.name}
+            <span className="tabular-nums text-slate-300">
+              {Math.round(moonPhase.fraction * 100)}%
+            </span>
+          </span>
         </div>
 
         {cities.map(city => {
@@ -326,7 +363,7 @@ export const Globe3D: React.FC<Globe3DProps> = ({
           );
         })}
 
-        {baseLongitude !== null && (
+        {baseLongitude !== null && mode !== 'moon' && (
           <div
             data-marker="solar-time"
             className="invisible absolute left-0 top-0"
@@ -350,6 +387,17 @@ export const Globe3D: React.FC<Globe3DProps> = ({
           <LoadingSpinner size="lg" color="white" />
           <p className="mt-4 text-sm text-slate-300">加载地球中…</p>
         </div>
+      )}
+
+      {mode !== 'moon' && (
+        <p
+          className={`hidden md:block absolute left-3 bottom-2 text-[11px] text-slate-500
+                      pointer-events-none transition-opacity ${
+                        settled && !immersive ? '' : 'opacity-0'
+                      }`}
+        >
+          月亮的方向和大小按真实比例，距离已缩短
+        </p>
       )}
 
       <div

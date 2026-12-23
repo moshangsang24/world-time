@@ -1,7 +1,7 @@
 import { MathUtils as ThreeMath, Matrix4, Quaternion, Vector3 } from 'three';
 import { CoordinateUtils } from '@utils/coordinateUtils';
 import { MathUtils } from '@utils/mathUtils';
-import type { SunPosition } from '@/types/geography';
+import type { MoonPosition, SunPosition } from '@/types/geography';
 
 // 场景坐标系固定在地球上：北极 +Y，本初子午线 +X。地球不动，
 // 时间变化时移动的是太阳、星空和（太空视角下的）相机，
@@ -46,6 +46,18 @@ export const eclipticFrame = (sun: SunPosition): Frame => {
     1
   );
   const z = new Vector3().crossVectors(x, pole).normalize();
+  const y = new Vector3().crossVectors(z, x);
+  return { x, y, z };
+};
+
+/** 指向月球的单位向量 */
+export const moonDirection = (moon: MoonPosition): Vector3 =>
+  CoordinateUtils.latLngToVector3(moon.declination, moon.longitude, 1);
+
+/** X 轴指向月球、北方朝上的坐标系：方位角和仰角都为 0 时就是从月球看地球 */
+export const lunarFrame = (moon: MoonPosition): Frame => {
+  const x = moonDirection(moon);
+  const z = new Vector3().crossVectors(x, new Vector3(0, 1, 0)).normalize();
   const y = new Vector3().crossVectors(z, x);
   return { x, y, z };
 };
@@ -96,6 +108,33 @@ export const interpolateSun = (
     rightAscension: ((rightAscension % 360) + 360) % 360,
     equationOfTime: ThreeMath.lerp(from.equationOfTime, to.equationOfTime, t),
   };
+};
+
+export const interpolateMoon = (
+  from: MoonPosition,
+  to: MoonPosition,
+  t: number
+): MoonPosition => ({
+  ...to,
+  declination: ThreeMath.lerp(from.declination, to.declination, t),
+  longitude: MathUtils.normalizeAngle(
+    from.longitude + MathUtils.angleDifference(from.longitude, to.longitude) * t
+  ),
+});
+
+/**
+ * 月球该有多明显：转到镜头和地球之间时淡出，免得挡住地球。
+ * 返回 0（完全挡在前面）到 1（在旁边或背后）。
+ */
+export const moonVisibility = (moon: Vector3, camera: Vector3): number => {
+  const toCamera = camera.clone().normalize();
+  const towardCamera = moon.dot(toCamera);
+  if (towardCamera <= 0) return 1;
+  // 近处的东西看起来离中心更远，按透视折算到地心所在平面
+  const lateral =
+    Math.sqrt(Math.max(0, moon.lengthSq() - towardCamera * towardCamera)) /
+    Math.max(0.1, 1 - towardCamera / camera.length());
+  return MathUtils.smoothstep(1.15, 1.6, lateral);
 };
 
 /** 从 camera 看，point 是否被单位球（地球）挡住 */

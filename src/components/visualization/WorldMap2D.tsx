@@ -7,6 +7,8 @@ import React, {
   useState,
 } from 'react';
 import { useSunPosition } from '@hooks/useSunPosition';
+import { MoonPhaseIcon } from '@components/common/MoonPhaseIcon';
+import { useMoon } from '@hooks/useMoon';
 import { useTimeStore } from '@store/timeStore';
 import { useSettingsStore } from '@store/settingsStore';
 import { useVisualizationStore } from '@store/visualizationStore';
@@ -59,6 +61,7 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
     const immersive = useVisualizationStore(state => state.immersive);
     const idle = useVisualizationStore(state => state.idle);
     const { sunPosition, dayNightBoundary } = useSunPosition();
+    const { moonPosition, moonPhase } = useMoon();
 
     const satellite = useSettingsStore(
       state => state.mapStyle === 'satellite'
@@ -182,6 +185,8 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
       }
       drawOverlay(ctx, viewport, {
         sunPosition,
+        moonPosition,
+        moonElongation: moonPhase.elongation,
         boundary: dayNightBoundary,
         cities,
         selectedCityId: selectedCity,
@@ -196,6 +201,8 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
       satelliteLayers,
       palette,
       sunPosition,
+      moonPosition,
+      moonPhase,
       dayNightBoundary,
       cities,
       selectedCity,
@@ -330,6 +337,13 @@ export const WorldMap2D = forwardRef<WorldMap2DHandle, WorldMap2DProps>(
               style={{ backgroundColor: MARKER_COLORS.sun }}
             />
             太阳直射点
+          </div>
+          <div className="flex items-center">
+            <MoonPhaseIcon
+              elongation={moonPhase.elongation}
+              className="w-3 h-3 mr-1.5"
+            />
+            月亮（{moonPhase.name}）
           </div>
           <div className="flex items-center">
             <span className="w-2.5 mr-2 border-t border-dashed border-white/70" />
