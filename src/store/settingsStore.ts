@@ -16,6 +16,7 @@ interface SettingsActions {
   setCardStyle: (style: 'digital' | 'analog') => void;
   setMapStyle: (style: 'satellite' | 'simple') => void;
   setShowMoon: (show: boolean) => void;
+  setShowClouds: (show: boolean) => void;
   setShowYearBand: (show: boolean) => void;
   setCompareCities: (compare: boolean) => void;
   setPlaybackSpeed: (minutesPerSecond: number) => void;
@@ -47,6 +48,7 @@ const defaultSettings: AppSettings = {
   cardStyle: 'digital',
   mapStyle: 'satellite',
   showMoon: false,
+  showClouds: true,
   showYearBand: false,
   compareCities: false,
   playbackSpeed: TIME_CONSTANTS.PLAYBACK_MINUTES_PER_SECOND,
@@ -111,6 +113,10 @@ export const useSettingsStore = create<SettingsStore>()(
 
       setShowMoon: (show: boolean) => {
         set({ showMoon: show });
+      },
+
+      setShowClouds: (show: boolean) => {
+        set({ showClouds: show });
       },
 
       setShowYearBand: (show: boolean) => {

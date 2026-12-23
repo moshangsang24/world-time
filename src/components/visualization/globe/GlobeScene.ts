@@ -1,6 +1,7 @@
 import {
   CanvasTexture,
   Group,
+  ImageBitmapLoader,
   LinearFilter,
   LinearMipmapLinearFilter,
   Material,
@@ -24,7 +25,10 @@ import {
   type Quaternion,
 } from 'three';
 import dayUrl from '@/assets/textures/earth-day.webp';
+import dayFinestUrl from '@/assets/textures/earth-day-8k.webp';
 import daySmallUrl from '@/assets/textures/earth-day-small.webp';
+import cloudsUrl from '@/assets/textures/earth-clouds.webp';
+import cloudsSmallUrl from '@/assets/textures/earth-clouds-small.webp';
 import lightsUrl from '@/assets/textures/earth-lights.webp';
 import lightsSmallUrl from '@/assets/textures/earth-lights-small.webp';
 import reliefUrl from '@/assets/textures/earth-relief.webp';
@@ -116,7 +120,9 @@ const MORPH_DURATION = 1700;
 /** 太阳位置追上目标的时间常数（毫秒） */
 const SUN_SMOOTHING = 110;
 const RADIANS = Math.PI / 180;
-/** 放大到这个程度，低清地球图就看得出模糊了 */
+/** 云淡入淡出的时长 */
+const CLOUD_FADE = 900;
+/** 放大到这个程度就换更清晰的地球图 */
 const DETAIL_ZOOM = 0.85;
 
 const easeInOut = (t: number): number =>
@@ -134,6 +140,21 @@ const prefersLessData = (): boolean => {
     connection?: { saveData?: boolean };
   };
   return Boolean(connection?.saveData);
+};
+
+const loadInBackground = async (url: string): Promise<Texture> => {
+  const bitmap = await new ImageBitmapLoader()
+    .setOptions({
+      // 位图上传时不能再翻转，解码时就翻好
+      imageOrientation: 'flipY',
+      premultiplyAlpha: 'none',
+      colorSpaceConversion: 'none',
+    })
+    .loadAsync(url);
+  const texture = new Texture(bitmap);
+  texture.flipY = false;
+  texture.needsUpdate = true;
+  return texture;
 };
 
 // Safari 没有 requestIdleCallback
@@ -175,6 +196,16 @@ export class GlobeScene {
   private pendingMorph: (() => void) | null = null;
   private earthReady = false;
   private detailOnZoom = false;
+  /** 4K 图换好之后 8K 图才能上，免得后到的 4K 把它盖掉 */
+  private detail: Promise<unknown> = Promise.resolve();
+  private finestRequested = false;
+  private readonly coarsePointer = window.matchMedia('(pointer: coarse)')
+    .matches;
+  private cloudsEnabled: boolean;
+  private cloudsRequested = false;
+  private cloudAmount = 0;
+  private displayedDrift: number;
+  private targetDrift: number;
   private earthMaterial: ShaderMaterial | null = null;
   private atmosphereMaterial: ShaderMaterial | null = null;
   private basePointer: Group | null = null;
@@ -228,6 +259,8 @@ export class GlobeScene {
       mode: GlobeMode;
       home: ViewAngles;
       showMoon: boolean;
+      showClouds: boolean;
+      cloudDrift: number;
     },
     private readonly options: GlobeSceneOptions
   ) {
@@ -237,9 +270,8 @@ export class GlobeScene {
       alpha: true, // 变形时要透出 2D 地图的底色
       powerPreference: 'high-performance',
     });
-    const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
     this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, coarsePointer ? 1.75 : 2)
+      Math.min(window.devicePixelRatio || 1, this.coarsePointer ? 1.75 : 2)
     );
     this.renderer.setClearColor(BACKGROUND);
     this.renderer.domElement.className = 'absolute inset-0 block';
@@ -255,6 +287,9 @@ export class GlobeScene {
     this.targetMoon = initial.moon;
     this.mode = initial.mode;
     this.moonEnabled = initial.showMoon;
+    this.cloudsEnabled = initial.showClouds;
+    this.displayedDrift = initial.cloudDrift;
+    this.targetDrift = initial.cloudDrift;
     this.views = {
       earth: { ...initial.home },
       space: { ...SPACE_HOME },
@@ -285,12 +320,14 @@ export class GlobeScene {
     this.invalidate();
   }
 
-  setSky(sun: SunPosition, moon: MoonPosition) {
+  setSky(sun: SunPosition, moon: MoonPosition, cloudDrift: number) {
+    this.targetDrift = cloudDrift;
     this.targetSun = sun;
     this.targetMoon = moon;
     if (this.reducedMotion) {
       this.displayedSun = sun;
       this.displayedMoon = moon;
+      this.displayedDrift = cloudDrift;
     }
     this.invalidate();
   }
@@ -301,6 +338,13 @@ export class GlobeScene {
     this.moonEnabled = enabled;
     // 地球还没好时，由 loadEarth 接着加载
     if (enabled && this.earthMaterial) void this.loadMoon();
+    this.invalidate();
+  }
+
+  setCloudsEnabled(enabled: boolean) {
+    if (enabled === this.cloudsEnabled) return;
+    this.cloudsEnabled = enabled;
+    if (enabled && this.earthReady) void this.loadClouds();
     this.invalidate();
   }
 
@@ -516,7 +560,10 @@ export class GlobeScene {
     if (this.morph < 1) return;
     this.flight = null;
     this.zoom = MathUtils.clamp(this.zoom * factor, MIN_ZOOM, MAX_ZOOM);
-    if (this.detailOnZoom && this.zoom < DETAIL_ZOOM) this.loadEarthDetail();
+    if (this.zoom < DETAIL_ZOOM && this.mode !== 'moon') {
+      if (this.detailOnZoom) this.loadEarthDetail();
+      else void this.loadFinestEarth();
+    }
     this.invalidate();
   }
 
@@ -609,7 +656,12 @@ export class GlobeScene {
 
     // 高清图占下载量的一半，不和首屏抢；开了省流量时等放大了再说
     if (prefersLessData()) this.detailOnZoom = true;
-    else whenIdle(() => this.loadEarthDetail());
+    else {
+      whenIdle(() => {
+        this.loadEarthDetail();
+        if (this.cloudsEnabled) void this.loadClouds();
+      });
+    }
   }
 
   private loadEarthDetail() {
@@ -617,8 +669,60 @@ export class GlobeScene {
     if (this.disposed) return;
     if (this.renderer.capabilities.maxTextureSize < 4096) return;
     // 大图加载失败不影响使用，继续用小图
-    void this.upgradeTexture('dayMap', dayUrl, true);
-    void this.upgradeTexture('lightsMap', lightsUrl);
+    this.detail = Promise.all([
+      this.upgradeTexture('dayMap', dayUrl, true),
+      this.upgradeTexture('lightsMap', lightsUrl),
+    ]);
+  }
+
+  /** 凑近看时换成 8K 图。约 1.8 MB、占近 200 MB 显存，手机不用 */
+  private async loadFinestEarth() {
+    if (this.finestRequested || this.coarsePointer || prefersLessData()) return;
+    if (this.renderer.capabilities.maxTextureSize < 8192) return;
+    this.finestRequested = true;
+    await this.detail;
+    await this.upgradeTexture('dayMap', dayFinestUrl, true, true);
+  }
+
+  /** 云不是必需的，加载失败就没有云 */
+  private async loadClouds() {
+    if (this.cloudsRequested || this.disposed) return;
+    this.cloudsRequested = true;
+    try {
+      const texture = await this.loadTexture(
+        this.coarsePointer ? cloudsSmallUrl : cloudsUrl
+      );
+      if (this.disposed || !this.earthMaterial) {
+        texture.dispose();
+        return;
+      }
+      this.earthMaterial.uniforms.cloudMap.value = texture;
+      this.invalidate();
+    } catch {
+      // 重新打开开关时再试
+      this.cloudsRequested = false;
+    }
+  }
+
+  /** 返回是否还在淡入淡出或追赶时间 */
+  private advanceClouds(elapsed: number): boolean {
+    if (!this.earthMaterial) return false;
+    const { uniforms } = this.earthMaterial;
+    const loaded = uniforms.cloudMap.value !== null;
+    const goal = this.cloudsEnabled && loaded ? 1 : 0;
+    const step = this.reducedMotion ? 1 : elapsed / CLOUD_FADE;
+    this.cloudAmount += MathUtils.clamp(goal - this.cloudAmount, -step, step);
+    uniforms.cloudAmount.value = this.cloudAmount;
+
+    // 走近的那一边：差 0.9 圈就倒着走 0.1 圈
+    let gap = this.targetDrift - this.displayedDrift;
+    gap -= Math.round(gap);
+    const drifting = Math.abs(gap) > 5e-5;
+    this.displayedDrift = drifting
+      ? this.displayedDrift + gap * (1 - Math.exp(-elapsed / SUN_SMOOTHING))
+      : this.targetDrift;
+    uniforms.cloudDrift.value = this.displayedDrift;
+    return this.cloudAmount !== goal || (drifting && this.cloudAmount > 0);
   }
 
   /** 月球不是必需的，加载失败就不显示 */
@@ -673,9 +777,14 @@ export class GlobeScene {
     }
   }
 
-  private async upgradeTexture(uniform: string, url: string, color = false) {
+  private async upgradeTexture(
+    uniform: string,
+    url: string,
+    color = false,
+    huge = false
+  ) {
     try {
-      const texture = await this.loadTexture(url, color);
+      const texture = await this.loadTexture(url, color, huge);
       if (this.disposed || !this.earthMaterial) {
         texture.dispose();
         return;
@@ -694,8 +803,15 @@ export class GlobeScene {
     }
   }
 
-  private async loadTexture(url: string, color = false): Promise<Texture> {
-    const texture = await this.loader.loadAsync(url);
+  private async loadTexture(
+    url: string,
+    color = false,
+    /** 很大的图在后台解码，免得卡住画面 */
+    huge = false
+  ): Promise<Texture> {
+    const texture = huge
+      ? await loadInBackground(url)
+      : await this.loader.loadAsync(url);
     texture.colorSpace = color ? SRGBColorSpace : NoColorSpace;
     texture.wrapS = RepeatWrapping;
     texture.minFilter = LinearMipmapLinearFilter;
@@ -724,6 +840,7 @@ export class GlobeScene {
     const wasMorphing = this.morph !== this.morphTarget;
     const morphing = this.advanceMorph(elapsed);
     const sunMoving = this.advanceSun(elapsed);
+    const cloudsMoving = this.advanceClouds(elapsed);
     const flying = this.advanceFlight(now);
     const coasting = this.advanceInertia(elapsed);
     const changingMode = this.updateCamera(now);
@@ -732,7 +849,14 @@ export class GlobeScene {
     this.updateMarkers();
     if (!changingMode && this.pendingMorph) this.pendingMorph();
 
-    if (morphing || sunMoving || flying || coasting || changingMode) {
+    if (
+      morphing ||
+      sunMoving ||
+      cloudsMoving ||
+      flying ||
+      coasting ||
+      changingMode
+    ) {
       this.lastFrameTime = now;
       this.frameHandle = requestAnimationFrame(this.renderFrame);
     }

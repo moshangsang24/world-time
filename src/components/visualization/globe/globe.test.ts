@@ -17,6 +17,7 @@ import {
   moonVisibility,
   sunDirection,
   viewQuaternion,
+  cloudDriftAt,
 } from './astronomy';
 import { labelOffset, layoutLabels, type LabelItem } from './labelLayout';
 
@@ -254,5 +255,25 @@ describe('layoutLabels', () => {
       new Map([['a', 'bottom']])
     );
     expect(result.get('a')).toBe('bottom');
+  });
+});
+
+describe('cloudDriftAt', () => {
+  const DAY = 86_400_000;
+  const start = Date.UTC(2026, 11, 23);
+
+  it('始终在 0 到 1 之间，十二天转一圈', () => {
+    for (const day of [-30_000, -1, 0, 5, 11.9, 400]) {
+      const drift = cloudDriftAt(start + day * DAY);
+      expect(drift).toBeGreaterThanOrEqual(0);
+      expect(drift).toBeLessThan(1);
+      expect(cloudDriftAt(start + (day + 12) * DAY)).toBeCloseTo(drift, 9);
+    }
+  });
+
+  it('时间往前走，云往东飘', () => {
+    const gap = cloudDriftAt(start + DAY / 24) - cloudDriftAt(start);
+    // 一小时 1.25°
+    expect((gap - Math.round(gap)) * 360).toBeCloseTo(1.25, 6);
   });
 });

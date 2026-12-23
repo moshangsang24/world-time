@@ -16,6 +16,7 @@ import { SunPositionCalculator } from '@utils/sunCalculations';
 import type { CityTimeData } from '@/types/time';
 import { GlobeScene, type GlobeMarker } from './GlobeScene';
 import { HOUR_RING_INNER } from './sceneObjects';
+import { cloudDriftAt } from './astronomy';
 import { homeView } from './framing';
 import { MoonInfo } from './MoonInfo';
 import { useGlobeGestures } from './useGlobeGestures';
@@ -68,6 +69,10 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   const baseOffset = useTimeStore(state => state.baseTime.offset);
   const mode = useVisualizationStore(state => state.globeMode);
   const showMoon = useSettingsStore(state => state.showMoon);
+  const showClouds = useSettingsStore(state => state.showClouds);
+  const cloudDrift = useTimeStore(state =>
+    cloudDriftAt(state.baseTime.toMillis())
+  );
   // 两个月球视角：不显示地球上的时刻环和相关标记
   const lunar = mode === 'moon' || mode === 'from-moon';
   const immersive = useVisualizationStore(state => state.immersive);
@@ -93,6 +98,8 @@ export const Globe3D: React.FC<Globe3DProps> = ({
     mode,
     home,
     showMoon,
+    showClouds,
+    cloudDrift,
   });
   const latest = useRef({ onError, onShown, onMorphEnd, captureMap, shape });
   latest.current = { onError, onShown, onMorphEnd, captureMap, shape };
@@ -142,10 +149,14 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   }, []);
 
   useEffect(
-    () => sceneRef.current?.setSky(sunPosition, moonPosition),
-    [sunPosition, moonPosition]
+    () => sceneRef.current?.setSky(sunPosition, moonPosition, cloudDrift),
+    [sunPosition, moonPosition, cloudDrift]
   );
   useEffect(() => sceneRef.current?.setMoonEnabled(showMoon), [showMoon]);
+  useEffect(
+    () => sceneRef.current?.setCloudsEnabled(showClouds),
+    [showClouds]
+  );
   useEffect(() => sceneRef.current?.setMode(mode), [mode]);
 
   // 目标形状变化：等 2D 地图画好再开始摊平；途中反悔就从当前形状往回走

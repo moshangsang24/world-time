@@ -14,6 +14,9 @@ export interface EarthTextures {
   water: Texture; // 水面遮罩：海为 1，陆地为 0
 }
 
+/** 云离地面的高度（地球半径为 1），比实际夸张，凑近时才看得出层次 */
+const CLOUD_HEIGHT = 0.007;
+
 /** 大气层外缘半径 */
 export const ATMOSPHERE_RADIUS = 1.11;
 
@@ -35,6 +38,9 @@ export const createEarthMaterial = (
       mapTexture: { value: new Texture() }, // 2D 地图的画面
       mapMix: { value: 0 },
       reveal: { value: 1 },
+      cloudMap: { value: null as Texture | null },
+      cloudAmount: { value: 0 }, // 0 没有云，1 完整显示
+      cloudDrift: { value: 0 }, // 云向东飘了多少圈
     },
     vertexShader: `
       uniform float curvature;
@@ -77,9 +83,23 @@ export const createEarthMaterial = (
       uniform float mapMix;
       uniform float reveal;
       uniform vec3 sun;
+      uniform sampler2D cloudMap;
+      uniform float cloudAmount;
+      uniform float cloudDrift;
       varying vec2 vUv;
       varying vec3 vNormal;
       varying vec3 vPosition;
+
+      // 从地面这一点沿 direction 看上去，穿过云层的地方有多少云
+      float cloudToward(vec3 direction, vec3 normal, vec3 east, vec3 north) {
+        vec3 offset = direction / max(dot(direction, normal), 0.22) * ${CLOUD_HEIGHT.toFixed(4)};
+        float narrowing = max(length(normal.xz), 0.1);
+        vec2 shift = vec2(
+          dot(offset, east) / narrowing * 0.1591549,
+          dot(offset, north) * 0.3183099
+        );
+        return texture2D(cloudMap, vUv + shift - vec2(cloudDrift, 0.0)).r;
+      }
 
       void main() {
         vec3 normal = normalize(vNormal);
@@ -109,10 +129,23 @@ export const createEarthMaterial = (
         float glint = pow(max(dot(reflect(-sun, normal), view), 0.0), 24.0);
         day += reveal * water * glint * vec3(0.55, 0.72, 0.85) * 0.10;
 
+        float cloud = 0.0;
+        if (cloudAmount > 0.0) {
+          cloud = cloudToward(view, normal, east, north) * cloudAmount * reveal;
+          // 云影：朝太阳看过去有云挡着
+          float shadow = cloudToward(sun, normal, east, north) * cloudAmount * reveal;
+          day *= 1.0 - 0.5 * shadow * smoothstep(0.0, 0.2, sinAltitude);
+          // 太阳低的时候云是暖色的
+          vec3 sunlit = mix(vec3(1.0, 0.60, 0.40), vec3(1.0), smoothstep(0.02, 0.3, sinAltitude));
+          day = mix(day, sunlit * (0.10 + 0.86 * max(sinAltitude, 0.0)), cloud * 0.94);
+        }
+
         // 夜晚：极暗的地表加城市灯光
         float light = texture2D(lightsMap, vUv).r;
         vec3 night = land * vec3(0.045, 0.065, 0.13) + vec3(0.002, 0.004, 0.012);
         night += vec3(1.0, 0.70, 0.34) * pow(light, 1.25) * 1.7;
+        // 云遮住一部分灯光，也被灯光从下面照亮一点
+        night = mix(night, night * 0.3 + vec3(0.010, 0.015, 0.028), cloud * 0.85);
 
         vec3 color = mix(night, day, daylight);
 
