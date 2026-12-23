@@ -7,9 +7,11 @@ import {
 } from '../core/lorenz';
 import { TRIO, WHITE, spectrum } from '../render/colors';
 import type { Painter } from '../render/Painter';
-import type { Experiment, Stage } from './types';
+import { veil, type Experiment, type Stage } from './types';
 
 const TRAIL_STEPS = 4;
+/** 两个主角的轨迹留约 8 秒 */
+const LEADER_LENGTH = 400;
 const SHAPE_POINTS = 5200;
 /** 吸引子的大致尺寸，差别按它的比例算 */
 const SIZE = 10;
@@ -24,7 +26,8 @@ export class LorenzLab implements Experiment {
 
   private steps = 0;
   private leftover = 0;
-  private azimuth = 0.55;
+  /** 正对着两只翅膀；x 和 y 总是同号，转到另一侧就只剩一条边 */
+  private azimuth = -0.7;
   private elevation = 0.12;
   private grip: { x: number; y: number } | null = null;
   private readonly origin = lorenzStart();
@@ -70,7 +73,6 @@ export class LorenzLab implements Experiment {
 
   advance(duration: number) {
     this.leftover += duration;
-    if (!this.grip) this.azimuth += duration * 0.07;
     while (this.leftover >= LORENZ_STEP) {
       this.leftover -= LORENZ_STEP;
       this.steps++;
@@ -83,7 +85,7 @@ export class LorenzLab implements Experiment {
             this.cloud[index * 3 + 1],
             this.cloud[index * 3 + 2],
           ]);
-          if (list.length > 70) list.shift();
+          if (list.length > LEADER_LENGTH) list.shift();
         });
       }
     }
@@ -96,8 +98,10 @@ export class LorenzLab implements Experiment {
 
   private projector({ cx, cy, radius }: Stage) {
     const scale = radius / 27;
-    const cosine = Math.cos(this.azimuth);
-    const sine = Math.sin(this.azimuth);
+    // 左右慢慢摇，看得出立体，又不会转到侧面
+    const azimuth = this.azimuth + 0.4 * Math.sin(this.time * 0.3);
+    const cosine = Math.cos(azimuth);
+    const sine = Math.sin(azimuth);
     const up = Math.cos(this.elevation);
     const tilt = Math.sin(this.elevation);
     return (x: number, y: number, z: number): [number, number] => {
@@ -121,7 +125,8 @@ export class LorenzLab implements Experiment {
         lastY = y;
       }
     }
-    const alpha = 0.34 * Math.min(1.6, 20_000 / count);
+    const strongest = 0.26 * Math.min(1.5, 20_000 / count);
+    let near = project(cloud[3], cloud[4], cloud[5]);
     for (let i = 0; i < count; i++) {
       const [x, y] = project(
         cloud[i * 3],
@@ -129,13 +134,18 @@ export class LorenzLab implements Experiment {
         cloud[i * 3 + 2]
       );
       const band = Math.floor((i / count) * COLOR_BANDS);
-      painter.disc(x, y, 1.15, this.colors[band], alpha);
+      // 粒子按起点排序，没散开时前后两个挨在一起
+      const gap = Math.hypot(x - near[0], y - near[1]);
+      near = [x, y];
+      painter.disc(x, y, 1.15, this.colors[band], veil(gap, strongest, 900));
     }
     this.leaders().forEach((index, item) => {
       const color = TRIO[item === 0 ? 1 : 2];
       const path = this.history[item].map(point => project(...point));
       for (let i = 1; i < path.length; i++) {
-        painter.line(...path[i - 1], ...path[i], 2.2, color, 0.85 * (i / path.length) ** 2);
+        const age = (LEADER_LENGTH - path.length + i) / LEADER_LENGTH;
+        painter.line(...path[i - 1], ...path[i], 8, color, 0.1 * age ** 2);
+        painter.line(...path[i - 1], ...path[i], 2, color, 0.9 * age ** 1.6);
       }
       const [x, y] = project(
         cloud[index * 3],

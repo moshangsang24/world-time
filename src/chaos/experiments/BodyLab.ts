@@ -10,7 +10,7 @@ import {
 import { divergenceCurve, REFINEMENTS } from '../core/divergence';
 import { TRIO, WHITE } from '../render/colors';
 import type { Painter } from '../render/Painter';
-import { Trails, type Experiment, type Stage } from './types';
+import { Trails, veil, type Experiment, type Stage } from './types';
 
 const WORLDS = 50;
 const SAMPLE_INTERVAL = 0.0125;
@@ -197,10 +197,18 @@ export class BodyLab implements Experiment {
     };
 
     this.ghosts.forEach(({ system: { state } }, index) => {
+      const near = (this.ghosts[index + 1] ?? this.ghosts[index - 1]).system
+        .state;
       for (let i = 0; i < 3; i++) {
-        strands(this.ghostTrails, index * 3 + i, 1, 0.34);
+        const gap =
+          Math.hypot(
+            state[2 * i] - near[2 * i],
+            state[2 * i + 1] - near[2 * i + 1]
+          ) * scale;
+        const strength = veil(gap, 0.42, 400);
+        strands(this.ghostTrails, index * 3 + i, 1.1, strength);
         const [x, y] = this.toScreen(stage, state[2 * i], state[2 * i + 1]);
-        painter.disc(x, y, 2, TRIO[i], 0.8);
+        painter.disc(x, y, 2, TRIO[i], Math.min(0.9, strength * 2.2));
       }
     });
 

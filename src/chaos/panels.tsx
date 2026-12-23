@@ -10,7 +10,7 @@ import { TRIO, toCss } from './render/colors';
 export const PANEL =
   'rounded-2xl border border-white/10 bg-[#0b1424]/90 text-slate-200';
 const SLIDER = 'h-5 w-full cursor-pointer accent-sky-400';
-const SIDE = `${PANEL} absolute right-6 top-[76px] z-10 hidden w-[228px] p-4 md:block short:hidden`;
+const SIDE = `${PANEL} absolute right-6 top-[76px] z-10 hidden max-h-[calc(100vh-272px)] w-[228px] overflow-y-auto p-4 md:block short:hidden`;
 
 const TABS: ReadonlyArray<{ value: LabTab; label: string }> = [
   { value: 'pendulum', label: '双摆' },
