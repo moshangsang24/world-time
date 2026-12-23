@@ -125,13 +125,15 @@ const easeInOut = (t: number): number =>
 const clampElevation = (elevation: number) =>
   MathUtils.clamp(elevation, -MAX_ELEVATION, MAX_ELEVATION);
 
+/**
+ * 用户主动开了省流量。不看 effectiveType：它按延迟估算，
+ * 走 VPN 或网络一时慢就会报 3g，结果高清图一直不下。
+ */
 const prefersLessData = (): boolean => {
   const { connection } = navigator as Navigator & {
-    connection?: { saveData?: boolean; effectiveType?: string };
+    connection?: { saveData?: boolean };
   };
-  return Boolean(
-    connection?.saveData || /2g|3g/.test(connection?.effectiveType ?? '')
-  );
+  return Boolean(connection?.saveData);
 };
 
 // Safari 没有 requestIdleCallback
@@ -605,7 +607,7 @@ export class GlobeScene {
       return;
     }
 
-    // 高清图占下载量的一半，不和首屏抢；省流量或网很慢时等放大了再说
+    // 高清图占下载量的一半，不和首屏抢；开了省流量时等放大了再说
     if (prefersLessData()) this.detailOnZoom = true;
     else whenIdle(() => this.loadEarthDetail());
   }
