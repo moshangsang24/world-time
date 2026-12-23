@@ -14,5 +14,8 @@ jobs:
   rollback:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/production.yml
+    secrets:
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
     with:
       version: ${{ inputs.version }}

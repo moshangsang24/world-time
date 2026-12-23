@@ -1,6 +1,11 @@
 name: Production
 on:
   workflow_call:
+    secrets:
+      DEPLOY_SSH_KEY:
+        required: true
+      DEPLOY_KNOWN_HOSTS:
+        required: true
     inputs:
       checksum:
         type: string
@@ -53,6 +58,7 @@ jobs:
           CHECKSUM: ${{ inputs.checksum }}
           ROLLBACK: ${{ inputs.version }}
         run: |
+          : "${DEPLOY_SSH_KEY:?Missing production key}" "${DEPLOY_KNOWN_HOSTS:?Missing host key}"
           umask 077
           keydir=$(mktemp -d)
           trap 'rm -f "$keydir/key" "$keydir/hosts"; rmdir "$keydir"' EXIT

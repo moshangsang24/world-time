@@ -58,6 +58,10 @@ const ssh = spawn('ssh', [
   '-i', `${keyDir}/key`, '-p', DEPLOY_PORT, `${DEPLOY_USER}@${DEPLOY_HOST}`, command,
 ], { stdio: ['pipe', 'pipe', 'inherit'] })
 const closed = once(ssh, 'close')
+ssh.stdin.on('error', error => {
+  console.error('SSH upload interrupted:', error.message)
+  process.exitCode = 1
+})
 const lines = createInterface({ input: ssh.stdout })[Symbol.asyncIterator]()
 if (archive) ssh.stdin.write(archive)
 try {

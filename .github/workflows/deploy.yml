@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: 22.23.4
           cache: npm
-      - run: npm ci
+      - run: npm ci --no-fund --no-audit
       - run: npm run lint
       - run: npm test -- --maxWorkers=1 --minWorkers=1
       - run: npm run build
@@ -47,5 +47,8 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     uses: ./.github/workflows/production.yml
+    secrets:
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
     with:
       checksum: ${{ needs.build.outputs.checksum }}
