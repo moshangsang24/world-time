@@ -156,7 +156,7 @@ export const Graph: React.FC<GraphProps> = ({ curves, seconds, speed }) => {
               }
             />
           ))}
-          {marks.map(({ refinement, x }) => (
+          {marks.map(({ refinement, x }, index) => (
             <g key={refinement}>
               <circle
                 cx={x}
@@ -166,7 +166,10 @@ export const Graph: React.FC<GraphProps> = ({ curves, seconds, speed }) => {
                   refinement === 1 ? 'fill-sky-300' : 'fill-slate-400'
                 }
               />
-              {labelled && refinement > 1 && (
+              {/* 离前一个太近时不写字，免得叠在一起 */}
+              {labelled &&
+                refinement > 1 &&
+                (index < 2 || x - marks[index - 1].x > 72) && (
                 <text
                   x={x}
                   y={TOP - 5}
