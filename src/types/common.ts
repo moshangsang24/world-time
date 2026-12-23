@@ -16,6 +16,9 @@ export interface AppSettings {
   // 侧栏城市卡片样式
   cardStyle: 'digital' | 'analog';
 
+  // 2D 地图样式：卫星图或简洁矢量图
+  mapStyle: 'satellite' | 'simple';
+
   // 时间控制条
   showYearBand: boolean; // 展开全年昼长
   compareCities: boolean; // 每个城市一行天色带

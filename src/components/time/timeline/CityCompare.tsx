@@ -65,12 +65,15 @@ interface CityCompareProps {
   /** 已按显示顺序排好 */
   cities: CityTimeData[];
   baseCityId: string | null;
+  /** 矮屏时只露出两行多一点 */
+  compact?: boolean;
 }
 
 /** 每个城市一行天色带，同一竖线是同一时刻；拖动任意一行调时间 */
 export const CityCompare: React.FC<CityCompareProps> = ({
   cities,
   baseCityId,
+  compact = false,
 }) => {
   const rowsRef = useRef<HTMLDivElement>(null);
   const width = useElementWidth(rowsRef);
@@ -80,7 +83,9 @@ export const CityCompare: React.FC<CityCompareProps> = ({
   return (
     <div
       data-native-scroll
-      className="max-h-[150px] overflow-y-auto overscroll-contain"
+      className={`overflow-y-auto overscroll-contain ${
+        compact ? 'max-h-[68px]' : 'max-h-[150px]'
+      }`}
     >
       <div
         ref={rowsRef}

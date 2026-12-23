@@ -154,8 +154,9 @@ const placeLabel = (
   point: MapPoint,
   textWidth: number,
   occupied: Box[],
-  viewport: MapViewport
-): Box => {
+  viewport: MapViewport,
+  required: boolean
+): Box | null => {
   const gap = 9;
   const half = textWidth / 2;
   const candidates: Box[] = [
@@ -181,7 +182,8 @@ const placeLabel = (
     box.bottom <= maxY &&
     !occupied.some(other => overlaps(box, other));
 
-  return candidates.find(fits) ?? candidates[0];
+  // 放不下就不画文字，只有基准城市和选中城市一定要显示
+  return candidates.find(fits) ?? (required ? candidates[0] : null);
 };
 
 const drawCities = (
@@ -222,8 +224,14 @@ const drawCities = (
   const labels = ordered.map(city => {
     const point = points.get(city.id)!;
     const text = `${city.name} ${city.currentTime.toFormat('HH:mm')}`;
-    const box = placeLabel(point, ctx.measureText(text).width, occupied, viewport);
-    occupied.push(box);
+    const box = placeLabel(
+      point,
+      ctx.measureText(text).width,
+      occupied,
+      viewport,
+      priority(city) > 0
+    );
+    if (box) occupied.push(box);
     return { city, point, text, box };
   });
 
@@ -236,6 +244,7 @@ const drawCities = (
       city.id === selectedCityId,
       city.id === baseCityId
     );
+    if (!box) continue;
 
     ctx.font = LABEL_FONT;
     ctx.strokeStyle = MARKER_COLORS.labelHalo;

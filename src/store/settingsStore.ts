@@ -14,6 +14,7 @@ interface SettingsActions {
   setTimeFormat: (format: '12h' | '24h') => void;
   setShowSeconds: (show: boolean) => void;
   setCardStyle: (style: 'digital' | 'analog') => void;
+  setMapStyle: (style: 'satellite' | 'simple') => void;
   setShowYearBand: (show: boolean) => void;
   setCompareCities: (compare: boolean) => void;
   setPlaybackSpeed: (minutesPerSecond: number) => void;
@@ -42,6 +43,7 @@ const defaultSettings: AppSettings = {
   timeFormat: APP_CONFIG.DEFAULT_TIME_FORMAT,
   showSeconds: true,
   cardStyle: 'digital',
+  mapStyle: 'satellite',
   showYearBand: false,
   compareCities: false,
   playbackSpeed: TIME_CONSTANTS.PLAYBACK_MINUTES_PER_SECOND,
@@ -97,6 +99,10 @@ export const useSettingsStore = create<SettingsStore>()(
 
       setCardStyle: (style: 'digital' | 'analog') => {
         set({ cardStyle: style });
+      },
+
+      setMapStyle: (style: 'satellite' | 'simple') => {
+        set({ mapStyle: style });
       },
 
       setShowYearBand: (show: boolean) => {

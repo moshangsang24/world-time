@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useTimeStore } from '@store/timeStore';
 import { useSettingsStore } from '@store/settingsStore';
+import { useBreakpoint } from '@hooks/useWindowSize';
 import { useScrollControl } from '@hooks/useScrollControl';
 import { TimeCalculator, TimeFormatter } from '@utils/timeCalculations';
 import { CityCompare } from './timeline/CityCompare';
@@ -63,6 +64,8 @@ export const TimeSlider: React.FC = () => {
   const playbackSpeed = useSettingsStore(state => state.playbackSpeed);
   const setPlaybackSpeed = useSettingsStore(state => state.setPlaybackSpeed);
 
+  const { isShort } = useBreakpoint();
+
   const sampledNow = useNow();
   const now = isRealTime ? baseTime : sampledNow;
 
@@ -96,13 +99,30 @@ export const TimeSlider: React.FC = () => {
     'text-gray-700 bg-gray-100 hover:bg-gray-200 ' +
     'dark:text-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600';
 
+  const strip = compareCities ? (
+    <CityCompare
+      cities={sortedCities}
+      baseCityId={baseZone.cityId}
+      compact={isShort}
+    />
+  ) : (
+    <TimeTape
+      time={baseTime}
+      now={now}
+      timeOffset={timeOffset}
+      location={baseCity}
+      compact={isShort}
+    />
+  );
+
   return (
     <div
       ref={rootRef}
-      className="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 px-3 md:px-5 py-2.5"
+      className="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 px-3 md:px-5 py-2.5 short:py-1"
     >
       <div className="max-w-6xl mx-auto space-y-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {/* 矮屏时所有东西排成一行，时间带占中间；换日期的昼长曲线此时不提供 */}
+        <div className="flex flex-wrap short:flex-nowrap items-center gap-x-3 gap-y-2">
           <button
             type="button"
             onClick={() =>
@@ -121,14 +141,14 @@ export const TimeSlider: React.FC = () => {
             )}
           </button>
 
-          <span className="text-2xl font-bold tabular-nums leading-none text-gray-900 dark:text-white">
+          <span className="text-2xl short:text-lg font-bold tabular-nums leading-none text-gray-900 dark:text-white">
             {baseTime.toFormat('HH:mm')}
-            <span className="ml-1 text-sm font-medium text-gray-400">
+            <span className="short:hidden ml-1 text-sm font-medium text-gray-400">
               {baseTime.toFormat('ss')}
             </span>
           </span>
 
-          <div className="min-w-0 text-xs leading-5">
+          <div className="short:hidden min-w-0 text-xs leading-5">
             <button
               type="button"
               onClick={() => setShowYearBand(!showYearBand)}
@@ -169,12 +189,14 @@ export const TimeSlider: React.FC = () => {
             </div>
           </div>
 
+          {isShort && <div className="flex-1 min-w-0">{strip}</div>}
+
           <div className="ml-auto flex items-center gap-2">
             <button
               type="button"
               onClick={cycleSpeed}
               title="播放速度，点击切换"
-              className={`${buttonClass} ${idleClass} tabular-nums`}
+              className={`${buttonClass} ${idleClass} tabular-nums short:hidden`}
             >
               {SPEEDS[speedIndex].label}
             </button>
@@ -182,6 +204,7 @@ export const TimeSlider: React.FC = () => {
               type="button"
               aria-pressed={compareCities}
               onClick={() => setCompareCities(!compareCities)}
+              aria-label="对比城市"
               title="每个城市一行，对比同一时刻的天色"
               className={`${buttonClass} ${
                 compareCities
@@ -190,11 +213,12 @@ export const TimeSlider: React.FC = () => {
               }`}
             >
               <Rows3 className="w-4 h-4" />
-              对比城市
+              <span className="short:hidden">对比城市</span>
             </button>
             <button
               type="button"
               onClick={isRealTime ? toggleRealTime : resetToRealTime}
+              aria-label={isRealTime ? '暂停' : '回到现在'}
               title={isRealTime ? '停在当前时刻' : '回到当前时间并恢复实时'}
               className={`${buttonClass} ${idleClass}`}
             >
@@ -203,23 +227,16 @@ export const TimeSlider: React.FC = () => {
               ) : (
                 <RotateCcw className="w-4 h-4" />
               )}
-              {isRealTime ? '暂停' : '回到现在'}
+              <span className="short:hidden">
+                {isRealTime ? '暂停' : '回到现在'}
+              </span>
             </button>
           </div>
         </div>
 
-        {compareCities ? (
-          <CityCompare cities={sortedCities} baseCityId={baseZone.cityId} />
-        ) : (
-          <TimeTape
-            time={baseTime}
-            now={now}
-            timeOffset={timeOffset}
-            location={baseCity}
-          />
-        )}
+        {!isShort && strip}
 
-        {showYearBand && (
+        {showYearBand && !isShort && (
           <YearBand
             today={anchorTime ?? baseTime}
             dayOffset={dayOffset}

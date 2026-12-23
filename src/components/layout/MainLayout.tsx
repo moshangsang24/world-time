@@ -19,7 +19,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
-  const { isMd } = useBreakpoint();
+  const { isMd: isWide, isShort } = useBreakpoint();
+  // 手机横屏虽然宽，但放不下常驻侧栏
+  const isMd = isWide && !isShort;
   const immersive = useVisualizationStore(state => state.immersive);
   const idle = useVisualizationStore(state => state.idle);
 

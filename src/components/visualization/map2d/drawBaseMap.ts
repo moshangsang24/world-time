@@ -99,6 +99,23 @@ export const drawBaseMap = (
   ctx.lineJoin = 'round';
   ctx.stroke();
 
+  ctx.restore();
+  drawMapLines(ctx, viewport, palette);
+};
+
+/** 国界和经纬网；卫星图样式只在影像上叠加这些线 */
+export const drawMapLines = (
+  ctx: CanvasRenderingContext2D,
+  viewport: MapViewport,
+  palette: MapPalette
+) => {
+  const { x, y, width, height } = viewport;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, width, height);
+  ctx.clip();
+  ctx.lineJoin = 'round';
+
   // 国界
   ctx.beginPath();
   for (const line of BORDER_LINES) {

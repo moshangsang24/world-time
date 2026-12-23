@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nightIntensity } from './drawNightShade';
+import { daylightAmount, shadeAmount } from './drawSatellite';
 import { fitViewport, project } from './projection';
 import { BORDER_LINES, LAND_RINGS } from './worldData';
 
@@ -64,5 +65,25 @@ describe('世界地图数据', () => {
         expect(Math.abs(lat)).toBeLessThanOrEqual(90);
       }
     }
+  });
+});
+
+describe('卫星图明暗', () => {
+  it('夜晚完全用夜景，太阳升高后完全用白天影像，中间单调过渡', () => {
+    const sin = (degrees: number) => Math.sin((degrees * Math.PI) / 180);
+
+    expect(daylightAmount(sin(-7))).toBe(0);
+    expect(daylightAmount(sin(10))).toBe(1);
+    for (let altitude = -6; altitude < 9; altitude++) {
+      expect(daylightAmount(sin(altitude + 1))).toBeGreaterThan(
+        daylightAmount(sin(altitude))
+      );
+    }
+  });
+
+  it('直射时不压暗，太阳越低越暗', () => {
+    expect(shadeAmount(1)).toBeCloseTo(0, 6);
+    expect(shadeAmount(0.2)).toBeGreaterThan(shadeAmount(0.6));
+    expect(shadeAmount(-1)).toBeLessThan(1);
   });
 });

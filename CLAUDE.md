@@ -45,7 +45,8 @@ main.tsx → App → MainLayout
   - `drawBaseMap.ts`：海洋、陆地、国界、经纬网。结果缓存在离屏 canvas，只在尺寸或主题变化时重画。跨 ±180° 的多边形用 `traceRing` 展开后平移补画，不要用断开折线的方式画闭合环。
   - `drawNightShade.ts`：按 1° 网格逐格算太阳高度角着色（含曙暮光渐变），再平滑放大。
   - `drawOverlay.ts`：晨昏线、太阳直射点、底部地方平时刻度、城市点与防重叠标签。
-  - `palette.ts`：浅色 / 深色两套底图配色。
+  - `palette.ts`：浅色 / 深色 / 卫星三套配色。
+  - `drawSatellite.ts`：卫星图样式（`settingsStore.mapStyle`，默认 `satellite`）。按屏幕像素预生成白天、夜晚两张底图，每次重绘用 1° 网格当遮罩合成。明暗公式与 `globe/earthMaterial.ts` 相同，**要一起改**，否则变形动画会变色。素材由 `useSatelliteImages.ts` 加载，没到或失败时用矢量底图。
 - **`Globe3D`**（`components/visualization/globe/`）：
   - `Globe3D.tsx`：React 外壳，渲染城市标记的 HTML，把状态推给场景。
   - `GlobeScene.ts`：three.js 场景类，**按需重绘**（改状态后调 `invalidate()`，没有动画时不排帧）。
@@ -97,7 +98,7 @@ Hooks 分工：
 - `useTimeState`：时间展示，按用户设置重新格式化 `cities` 的时间字符串。
 - `useSunPosition`：由 `baseTime` 计算太阳位置、晨昏线、日出日落。
 - `useScrollControl({ targetRef, keyboard })`：wheel 只绑在 `targetRef` 上（地图容器、时间控制区各调用一次），keydown 绑在 document 上（只由地图那次调用注册）。
-- `useWindowSize` / `useBreakpoint`：响应式（768px 断点）。
+- `useWindowSize` / `useBreakpoint`：响应式（768px 断点）。`isShort`（高度 ≤ 500px，即手机横屏）对应 tailwind 的 `short:` 变体，两处数值要一致；矮屏即使够宽也不显示常驻侧栏。
 
 **滚轮链路**：地图容器 / 时间控制区的 `wheel` → `useScrollControl`（`preventDefault`；只取 `deltaY` 符号，每个事件 **1 分钟**，按住 `Shift` 15 分钟；`Ctrl`+滚轮不处理，留给 3D 缩放；用 `useTimeStore.getState()` 读最新偏移）→ `timeStore.setTimeOffset`（退出实时、冻结锚点、clamp ±1440）→ `updateCityTimes()` 对每个城市 `setZone(city.timezone)` → 组件重渲染 + `WorldMap2D` 重绘（贴缓存底图 → 夜面 → 标注）。侧栏等其他区域保持原生滚动。
 

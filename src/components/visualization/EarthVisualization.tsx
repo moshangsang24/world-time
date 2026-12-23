@@ -151,6 +151,9 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
   const preferredView = useSettingsStore(state => state.preferredView);
   const setPreferredView = useSettingsStore(state => state.setPreferredView);
 
+  const mapStyle = useSettingsStore(state => state.mapStyle);
+  const setMapStyle = useSettingsStore(state => state.setMapStyle);
+
   // 3D 出错时本次退回 2D，不改用户保存的选择
   const [globeError, setGlobeError] = useState<string | null>(null);
   const view = globeError ? '2d' : preferredView;
@@ -184,7 +187,12 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`relative w-full h-full bg-slate-200 dark:bg-slate-950 ${className}`}
+      // 底色与 2D 地图的留边一致，变形动画会透出它
+      className={`relative w-full h-full ${
+        mapStyle === 'satellite'
+          ? 'bg-[#02040b]'
+          : 'bg-slate-200 dark:bg-slate-950'
+      } ${className}`}
     >
       {/* 切换时两者短暂并存：2D 地图提供画面，地球从它的位置卷起来 */}
       {transition.mapMounted && (
@@ -251,8 +259,11 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
               { value: '2d', label: '2D' },
             ]}
           />
-          {view === '3d' && (
-            <div className="lg:absolute lg:left-full lg:top-0 lg:ml-2">
+          <div
+            className="lg:absolute lg:left-full lg:top-0 lg:ml-2
+                       short:absolute short:left-full short:top-0 short:ml-2"
+          >
+            {view === '3d' ? (
               <Toggle
                 label="3D 视角"
                 value={globeMode}
@@ -262,8 +273,18 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
                   { value: 'space', label: '太空视角' },
                 ]}
               />
-            </div>
-          )}
+            ) : (
+              <Toggle
+                label="地图样式"
+                value={mapStyle}
+                onChange={setMapStyle}
+                options={[
+                  { value: 'satellite', label: '卫星图' },
+                  { value: 'simple', label: '简洁' },
+                ]}
+              />
+            )}
+          </div>
         </div>
         {transition.pending && <PendingHint />}
         {globeError && (
@@ -290,7 +311,7 @@ export const EarthVisualization: React.FC<EarthVisualizationProps> = ({
                       rounded-lg p-3 pointer-events-none z-10 max-w-xs ${
                         immersive
                           ? 'top-24 md:top-3'
-                          : 'bottom-3 md:bottom-auto md:top-3'
+                          : 'bottom-3 md:bottom-auto md:top-3 short:left-16'
                       } ${fade}`}
         >
           <h3 className="font-bold text-sm">{city.name}</h3>
