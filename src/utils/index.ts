@@ -13,10 +13,10 @@ export {
 // 坐标转换工具
 export {
   CoordinateUtils,
-  MathUtils,
   ColorUtils,
 } from './coordinateUtils';
 
+export { MathUtils } from './mathUtils';
 export { PerformanceUtils } from './performanceUtils';
 
 // 格式化工具

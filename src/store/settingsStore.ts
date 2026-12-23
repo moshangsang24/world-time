@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { AppSettings, UserPreferences } from '@/types/common';
-import { APP_CONFIG } from '@data/constants';
+import { APP_CONFIG, TIME_CONSTANTS } from '@data/constants';
 
 interface SettingsActions {
   // 语言设置
@@ -14,6 +14,9 @@ interface SettingsActions {
   setTimeFormat: (format: '12h' | '24h') => void;
   setShowSeconds: (show: boolean) => void;
   setCardStyle: (style: 'digital' | 'analog') => void;
+  setShowYearBand: (show: boolean) => void;
+  setCompareCities: (compare: boolean) => void;
+  setPlaybackSpeed: (minutesPerSecond: number) => void;
   
   // 可视化设置
   setPreferredView: (view: '3d' | '2d') => void;
@@ -39,6 +42,9 @@ const defaultSettings: AppSettings = {
   timeFormat: APP_CONFIG.DEFAULT_TIME_FORMAT,
   showSeconds: true,
   cardStyle: 'digital',
+  showYearBand: false,
+  compareCities: false,
+  playbackSpeed: TIME_CONSTANTS.PLAYBACK_MINUTES_PER_SECOND,
   preferredView: '3d',
   animationEnabled: true,
   renderQuality: 'medium',
@@ -91,6 +97,18 @@ export const useSettingsStore = create<SettingsStore>()(
 
       setCardStyle: (style: 'digital' | 'analog') => {
         set({ cardStyle: style });
+      },
+
+      setShowYearBand: (show: boolean) => {
+        set({ showYearBand: show });
+      },
+
+      setCompareCities: (compare: boolean) => {
+        set({ compareCities: compare });
+      },
+
+      setPlaybackSpeed: (minutesPerSecond: number) => {
+        set({ playbackSpeed: minutesPerSecond });
       },
 
       // 可视化设置

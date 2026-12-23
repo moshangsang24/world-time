@@ -1,4 +1,5 @@
 import {
+  CanvasTexture,
   Group,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -29,10 +30,12 @@ import reliefUrl from '@/assets/textures/earth-relief.webp';
 import waterUrl from '@/assets/textures/earth-water.webp';
 import type { SunPosition } from '@/types/geography';
 import type { GlobeMode } from '@store/visualizationStore';
-import { CoordinateUtils, MathUtils } from '@utils/coordinateUtils';
+import { CoordinateUtils } from '@utils/coordinateUtils';
+import { MathUtils } from '@utils/mathUtils';
 import {
   EARTH_FRAME,
   blendViews,
+  anglesToDirection,
   directionToAngles,
   eclipticFrame,
   interpolateSun,
@@ -48,13 +51,17 @@ import {
   createAtmosphereMaterial,
   createEarthMaterial,
 } from './earthMaterial';
+import { fitViewport } from '../map2d/projection';
+import { flatHeight, morphPose, morphStage, rollBetween } from './morph';
 import { labelOffset, layoutLabels, type LabelItem, type LabelSide } from './labelLayout';
 import {
   createAxis,
   createBasePointer,
+  createEarthGrid,
   createHourRing,
   createStars,
   createSun,
+  setOpacity,
 } from './sceneObjects';
 
 /** 画在地球上方的 HTML 标记；element 的左上角对准锚点，chip 是可避让的标签 */
@@ -70,6 +77,8 @@ export interface GlobeMarker {
 interface GlobeSceneOptions {
   onReady: () => void;
   onError: (reason: string) => void;
+  /** 变形结束：停在平面地图或地球 */
+  onMorphEnd: (shape: 'map' | 'globe') => void;
 }
 
 const FIELD_OF_VIEW = 32;
@@ -80,9 +89,12 @@ const MAX_ELEVATION = 86;
 const SPACE_HOME: ViewAngles = { azimuth: 80, elevation: 16 };
 const FLY_DURATION = 900;
 const MODE_DURATION = 1300;
+/** 平面地图卷成地球的时长 */
+const MORPH_DURATION = 1700;
 /** 太阳位置追上目标的时间常数（毫秒） */
 const SUN_SMOOTHING = 110;
 const RADIANS = Math.PI / 180;
+const BACKGROUND = 0x02040b;
 
 const easeInOut = (t: number): number =>
   t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
@@ -109,6 +121,7 @@ export class GlobeScene {
   private readonly hourRing: Group;
   private readonly axis: Group;
   private earthMaterial: ShaderMaterial | null = null;
+  private atmosphereMaterial: ShaderMaterial | null = null;
   private basePointer: Group | null = null;
 
   private width = 1;
@@ -132,6 +145,12 @@ export class GlobeScene {
     startedAt: number;
   } | null = null;
   private modeChange: { from: Quaternion; startedAt: number } | null = null;
+  /** 0 平面地图，1 地球 */
+  private morph = 1;
+  private morphTarget: 0 | 1 = 1;
+  /** 变形途中收到的转向请求，变完再执行 */
+  private pendingFlight: (() => void) | null = null;
+  private pendingUpgrades: Array<() => void> = [];
   private inertia: { azimuth: number; elevation: number } | null = null;
 
   private markers: GlobeMarker[] = [];
@@ -146,13 +165,14 @@ export class GlobeScene {
     // 浏览器不支持 WebGL 时这里会抛错，由调用方退回 2D
     this.renderer = new WebGLRenderer({
       antialias: true,
+      alpha: true, // 变形时要透出 2D 地图的底色
       powerPreference: 'high-performance',
     });
     const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
     this.renderer.setPixelRatio(
       Math.min(window.devicePixelRatio || 1, coarsePointer ? 1.75 : 2)
     );
-    this.renderer.setClearColor(0x02040b);
+    this.renderer.setClearColor(BACKGROUND);
     this.renderer.domElement.className = 'absolute inset-0 block';
     this.renderer.domElement.addEventListener(
       'webglcontextlost',
@@ -197,6 +217,11 @@ export class GlobeScene {
   setMode(mode: GlobeMode) {
     if (mode === this.mode) return;
     this.settle();
+    if (this.morph < 1) {
+      this.mode = mode;
+      this.invalidate();
+      return;
+    }
     this.modeChange = {
       from: this.camera.quaternion.clone(),
       startedAt: performance.now(),
@@ -235,6 +260,77 @@ export class GlobeScene {
     this.invalidate();
   }
 
+  // ---------- 平面地图 ↔ 地球 ----------
+
+  /** 立刻摊平并画出第一帧，画面与 2D 地图重合。之后调用 morphTo('globe') */
+  startFlat(map: HTMLCanvasElement) {
+    this.finishFlight();
+    this.setMapImage(map);
+    this.morph = 0;
+    this.morphTarget = 0;
+    if (this.frameHandle !== null) cancelAnimationFrame(this.frameHandle);
+    this.renderFrame();
+  }
+
+  /** 从当前形状平滑变过去；途中可以随时改主意 */
+  morphTo(shape: 'map' | 'globe', map?: HTMLCanvasElement) {
+    if (map) this.setMapImage(map);
+    this.finishFlight();
+    this.modeChange = null;
+    this.morphTarget = shape === 'globe' ? 1 : 0;
+    this.invalidate();
+  }
+
+  /** 正在飞向某地时直接当作已经到达，变形以那里为终点 */
+  private finishFlight() {
+    if (this.flight) {
+      this.views[this.mode] = { ...this.flight.to };
+      this.zoom = this.flight.toZoom;
+    }
+    this.settle();
+  }
+
+  private setMapImage(map: HTMLCanvasElement) {
+    if (!this.earthMaterial) return;
+    const texture = new CanvasTexture(map);
+    texture.colorSpace = SRGBColorSpace;
+    texture.minFilter = LinearFilter;
+    texture.generateMipmaps = false;
+    const slot = this.earthMaterial.uniforms.mapTexture;
+    (slot.value as Texture).dispose();
+    slot.value = texture;
+  }
+
+  /** 返回是否还在变形 */
+  private advanceMorph(elapsed: number): boolean {
+    if (this.morph !== this.morphTarget) {
+      const step = elapsed / MORPH_DURATION;
+      this.morph =
+        this.morphTarget === 1
+          ? Math.min(1, this.morph + step)
+          : Math.max(0, this.morph - step);
+    }
+
+    const { curvature, mapMix, space, reveal } = morphStage(this.morph);
+    this.renderer.setClearColor(BACKGROUND, space);
+    if (this.earthMaterial) {
+      const { uniforms } = this.earthMaterial;
+      uniforms.curvature.value = curvature;
+      uniforms.mapMix.value = mapMix;
+      uniforms.reveal.value = reveal;
+    }
+    if (this.atmosphereMaterial) {
+      this.atmosphereMaterial.uniforms.reveal.value = reveal;
+      this.atmosphereMaterial.visible = reveal > 0;
+    }
+    setOpacity(this.stars, space);
+    setOpacity(this.sun, reveal);
+    setOpacity(this.hourRing, reveal);
+    if (this.basePointer) setOpacity(this.basePointer, reveal);
+
+    return this.morph !== this.morphTarget;
+  }
+
   // ---------- 视角 ----------
 
   /** 平滑转到某地。太空视角下只绕黄道转，不改变俯仰 */
@@ -259,6 +355,7 @@ export class GlobeScene {
 
   /** 按屏幕像素拖动，手指下的地表跟着手指走 */
   dragBy(dx: number, dy: number) {
+    if (this.morph < 1) return;
     this.settle();
     const degrees = this.degreesPerPixel();
     this.rotate(-dx * degrees, dy * degrees);
@@ -267,6 +364,7 @@ export class GlobeScene {
 
   /** 松手后按最后的速度（像素/毫秒）继续滑行一小段 */
   release(velocityX: number, velocityY: number) {
+    if (this.morph < 1) return;
     if (this.reducedMotion || Math.hypot(velocityX, velocityY) < 0.08) return;
     const degrees = this.degreesPerPixel();
     this.inertia = {
@@ -277,6 +375,7 @@ export class GlobeScene {
   }
 
   zoomBy(factor: number) {
+    if (this.morph < 1) return;
     this.flight = null;
     this.zoom = MathUtils.clamp(this.zoom * factor, MIN_ZOOM, MAX_ZOOM);
     this.invalidate();
@@ -342,11 +441,15 @@ export class GlobeScene {
         { day, lights, relief, water },
         this.sunVector
       );
+      this.atmosphereMaterial = createAtmosphereMaterial(this.sunVector);
+      const earth = new Mesh(createEarthGrid(), this.earthMaterial);
+      // 顶点在着色器里移动，three 算不出包围球
+      earth.frustumCulled = false;
       this.scene.add(
-        new Mesh(new SphereGeometry(1, 128, 96), this.earthMaterial),
+        earth,
         new Mesh(
           new SphereGeometry(ATMOSPHERE_RADIUS, 96, 64),
-          createAtmosphereMaterial(this.sunVector)
+          this.atmosphereMaterial
         )
       );
       this.invalidate();
@@ -370,9 +473,14 @@ export class GlobeScene {
         return;
       }
       const slot = this.earthMaterial.uniforms[uniform];
-      (slot.value as Texture).dispose();
-      slot.value = texture;
-      this.invalidate();
+      const apply = () => {
+        (slot.value as Texture).dispose();
+        slot.value = texture;
+        this.invalidate();
+      };
+      // 上传大图会卡一下，变形途中先攒着
+      if (this.morph === 1) apply();
+      else this.pendingUpgrades.push(apply);
     } catch {
       // 保留小图
     }
@@ -399,9 +507,12 @@ export class GlobeScene {
 
   private readonly renderFrame = () => {
     this.frameHandle = null;
+    if (this.disposed) return;
     const now = performance.now();
     const elapsed = Math.min(100, now - this.lastFrameTime);
 
+    const wasMorphing = this.morph !== this.morphTarget;
+    const morphing = this.advanceMorph(elapsed);
     const sunMoving = this.advanceSun(elapsed);
     const flying = this.advanceFlight(now);
     const coasting = this.advanceInertia(elapsed);
@@ -410,9 +521,18 @@ export class GlobeScene {
     this.renderer.render(this.scene, this.camera);
     this.updateMarkers();
 
-    if (sunMoving || flying || coasting || changingMode) {
+    if (morphing || sunMoving || flying || coasting || changingMode) {
       this.lastFrameTime = now;
       this.frameHandle = requestAnimationFrame(this.renderFrame);
+    }
+
+    if (wasMorphing && !morphing) {
+      if (this.morph === 1) {
+        this.pendingUpgrades.splice(0).forEach(apply => apply());
+        this.pendingFlight?.();
+      }
+      this.pendingFlight = null;
+      this.options.onMorphEnd(this.morph === 1 ? 'globe' : 'map');
     }
   };
 
@@ -448,6 +568,10 @@ export class GlobeScene {
 
   private startFlight(to: ViewAngles, toZoom = this.zoom) {
     this.inertia = null;
+    if (this.morph < 1) {
+      this.pendingFlight = () => this.startFlight(to, toZoom);
+      return;
+    }
     if (this.reducedMotion) {
       this.views[this.mode] = { ...to };
       this.zoom = toZoom;
@@ -537,6 +661,11 @@ export class GlobeScene {
   /** 返回是否还在切换视角 */
   private updateCamera(now: number): boolean {
     const frame = this.currentFrame();
+    if (this.morph < 1) {
+      this.updateMorphCamera(frame);
+      return false;
+    }
+
     let orientation = viewQuaternion(this.views[this.mode], frame);
 
     let progress = 1;
@@ -561,13 +690,38 @@ export class GlobeScene {
     this.camera.updateMatrixWorld();
 
     const axisOpacity = this.mode === 'space' ? progress : 1 - progress;
-    this.axis.visible = axisOpacity > 0;
-    for (const child of this.axis.children) {
-      ((child as Mesh).material as MeshBasicMaterial).opacity =
-        axisOpacity * 0.6;
-    }
+    setOpacity(this.axis, axisOpacity);
 
     return progress < 1;
+  }
+
+  private updateMorphCamera(frame: Frame) {
+    const view = this.views[this.mode];
+    // 换算成地理经纬度，太空视角多出来的部分就是滚转
+    const target = directionToAngles(
+      anglesToDirection(view, frame),
+      EARTH_FRAME
+    );
+    const { position, orientation } = morphPose({
+      progress: this.morph,
+      target,
+      roll: rollBetween(
+        viewQuaternion(target, EARTH_FRAME),
+        viewQuaternion(view, frame)
+      ),
+      flatHeight: flatHeight(
+        fitViewport(this.width, this.height).width,
+        this.height,
+        FIELD_OF_VIEW
+      ),
+      globeHeight: this.distance() - 1,
+    });
+    this.camera.position.copy(position);
+    this.camera.quaternion.copy(orientation);
+    this.camera.updateMatrixWorld();
+
+    this.axis.visible = this.mode === 'space';
+    setOpacity(this.axis, this.axis.visible ? morphStage(this.morph).reveal : 0);
   }
 
   private markerPosition({ anchor }: GlobeMarker): Vector3 {
@@ -639,6 +793,20 @@ export class GlobeScene {
     }
   }
 }
+
+/** 提前把贴图放进浏览器缓存，切到 3D 时不用等 */
+export const preloadTextures = () => {
+  [
+    daySmallUrl,
+    lightsSmallUrl,
+    reliefUrl,
+    waterUrl,
+    dayUrl,
+    lightsUrl,
+  ].forEach(url => {
+    new Image().src = url;
+  });
+};
 
 /** 释放一棵子树占用的显存 */
 const disposeObject = (root: Object3D) => {

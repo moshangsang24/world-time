@@ -213,19 +213,25 @@ describe('timeStore 日期偏移与播放', () => {
     expect(useTimeStore.getState().baseTime.toMillis() - before).toBe(60_000);
   });
 
-  it('播放 20 秒走完 24 小时后自动停止', () => {
+  it('默认每秒走 1 小时，到 +24 小时自动停止', () => {
     useTimeStore.getState().startPlayback();
     vi.advanceTimersByTime(5000);
     expect(useTimeStore.getState().isPlaying).toBe(true);
-    expect(useTimeStore.getState().timeOffset).toBe(360);
+    expect(useTimeStore.getState().timeOffset).toBe(300);
 
-    vi.advanceTimersByTime(15000);
+    vi.advanceTimersByTime(19000);
     expect(useTimeStore.getState().isPlaying).toBe(false);
     expect(useTimeStore.getState().timeOffset).toBe(1440);
 
     // 已在终点时重新从 0 开始
     useTimeStore.getState().startPlayback();
     expect(useTimeStore.getState().timeOffset).toBe(0);
+  });
+
+  it('可以指定播放速度', () => {
+    useTimeStore.getState().startPlayback(180);
+    vi.advanceTimersByTime(2000);
+    expect(useTimeStore.getState().timeOffset).toBe(360);
   });
 
   it('手动调时间或恢复实时会停止播放', () => {

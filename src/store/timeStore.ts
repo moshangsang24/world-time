@@ -21,7 +21,7 @@ interface TimeActions {
   // 时间控制
   setTimeOffset: (offset: number) => void;
   setDayOffset: (days: number) => void;
-  startPlayback: () => void;
+  startPlayback: (minutesPerSecond?: number) => void;
   stopPlayback: () => void;
   resetToRealTime: () => void;
   toggleRealTime: () => void;
@@ -226,7 +226,9 @@ export const useTimeStore = create<TimeStore>()(
 
           // 从当前偏移开始匀速前进到 +24 小时；已在终点时从 0 重新开始。
           // 任何手动调时间都会停止播放。
-          startPlayback: () => {
+          startPlayback: (
+            minutesPerSecond = TIME_CONSTANTS.PLAYBACK_MINUTES_PER_SECOND
+          ) => {
             if (get().isPlaying) return;
             const limit = TIME_CONSTANTS.MINUTES_PER_DAY;
             const startOffset =
@@ -240,10 +242,7 @@ export const useTimeStore = create<TimeStore>()(
             playbackInterval = setInterval(() => {
               const seconds = (Date.now() - startedAt) / 1000;
               const offset = clampTimeOffset(
-                Math.round(
-                  startOffset +
-                    seconds * TIME_CONSTANTS.PLAYBACK_MINUTES_PER_SECOND
-                )
+                Math.round(startOffset + seconds * minutesPerSecond)
               );
               moveTo(get().dayOffset, offset);
               if (offset >= limit) get().stopPlayback();

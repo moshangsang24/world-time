@@ -9,10 +9,13 @@ import {
   Group,
   LineBasicMaterial,
   LineSegments,
+  Material,
   Mesh,
   MeshBasicMaterial,
+  Object3D,
   Points,
   PointsMaterial,
+  PlaneGeometry,
   RingGeometry,
   SRGBColorSpace,
   SphereGeometry,
@@ -64,6 +67,7 @@ export const createStars = (pixelRatio: number): Points => {
       size: 1.1 * pixelRatio,
       sizeAttenuation: false,
       vertexColors: true,
+      transparent: true,
       depthWrite: false,
     })
   );
@@ -213,7 +217,7 @@ export const createAxis = (): Group => {
   const group = new Group();
   const material = new MeshBasicMaterial({
     color: 0xffffff,
-    opacity: 0,
+    opacity: 0.6,
     transparent: true,
   });
   const length = 0.14;
@@ -223,4 +227,26 @@ export const createAxis = (): Group => {
     group.add(mesh);
   }
   return group;
+};
+
+/**
+ * 地球表面的经纬网格。位置由着色器从 uv 算出（要能摊平成地图），
+ * 不用 SphereGeometry 是因为它两极的 uv 有半格错位，摊平后边缘对不齐。
+ */
+export const createEarthGrid = (): PlaneGeometry =>
+  new PlaneGeometry(1, 1, 192, 96);
+
+/** 整组淡入淡出，保留各材质原本的透明度 */
+export const setOpacity = (root: Object3D, factor: number) => {
+  root.visible = factor > 0;
+  root.traverse(object => {
+    const { material } = object as Partial<Mesh>;
+    if (!(material instanceof Material)) return;
+    if (material.userData.baseOpacity === undefined) {
+      material.userData.baseOpacity = material.opacity;
+      material.userData.baseTransparent = material.transparent;
+    }
+    material.opacity = material.userData.baseOpacity * factor;
+    material.transparent = material.userData.baseTransparent || factor < 1;
+  });
 };

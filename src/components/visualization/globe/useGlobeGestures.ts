@@ -6,6 +6,7 @@ interface GlobeGestureOptions {
   sceneRef: RefObject<GlobeScene | null>;
   /** 点在城市上返回其 id，点在空白处返回 null */
   onTap: (cityId: string | null) => void;
+  enabled: boolean;
 }
 
 /** 移动超过这么多像素算拖动，不算点击 */
@@ -21,10 +22,11 @@ export const useGlobeGestures = ({
   containerRef,
   sceneRef,
   onTap,
+  enabled,
 }: GlobeGestureOptions) => {
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || !enabled) return;
 
     const pointers = new Map<number, { x: number; y: number }>();
     let travelled = 0;
@@ -137,5 +139,5 @@ export const useGlobeGestures = ({
       container.removeEventListener('pointercancel', handlePointerUp);
       container.removeEventListener('wheel', handleWheel);
     };
-  }, [containerRef, sceneRef, onTap]);
+  }, [containerRef, sceneRef, onTap, enabled]);
 };

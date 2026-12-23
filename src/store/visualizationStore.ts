@@ -8,14 +8,25 @@ interface VisualizationStore {
   selectedCity: string | null;
   globeMode: GlobeMode;
 
+  /** 沉浸模式：只留地球 / 地图和时间条，能全屏时同时全屏 */
+  immersive: boolean;
+  /** 沉浸模式下几秒没有操作，控件已淡出 */
+  idle: boolean;
+
   setSelectedCity: (cityId: string | null) => void;
   setGlobeMode: (mode: GlobeMode) => void;
+  setImmersive: (immersive: boolean) => void;
+  setIdle: (idle: boolean) => void;
 }
 
 export const useVisualizationStore = create<VisualizationStore>()(set => ({
   selectedCity: null,
   globeMode: 'earth',
+  immersive: false,
+  idle: false,
 
   setSelectedCity: cityId => set({ selectedCity: cityId }),
   setGlobeMode: mode => set({ globeMode: mode }),
+  setImmersive: immersive => set({ immersive, idle: false }),
+  setIdle: idle => set({ idle }),
 }));

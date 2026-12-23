@@ -4,7 +4,7 @@ import { CityTimeCard } from './CityTimeCard';
 import { useTimeStore } from '@store/timeStore';
 import { useSettingsStore } from '@store/settingsStore';
 import { useVisualizationStore } from '@store/visualizationStore';
-import { TimeFormatter } from '@utils/timeCalculations';
+import { TimeCalculator, TimeFormatter } from '@utils/timeCalculations';
 
 interface WorldClockProps {
   /** 点"添加"时打开添加城市面板 */
@@ -30,16 +30,10 @@ export const WorldClock: React.FC<WorldClockProps> = ({ onAddCity }) => {
   );
 
   // 基准城市排第一，其余按当前实际 UTC 偏移（含夏令时）、再按名称排序
-  const sortedCities = useMemo(() => {
-    return [...cities].sort((a, b) => {
-      if (a.id === baseZone.cityId) return -1;
-      if (b.id === baseZone.cityId) return 1;
-      return (
-        a.currentTime.offset - b.currentTime.offset ||
-        a.name.localeCompare(b.name)
-      );
-    });
-  }, [cities, baseZone.cityId]);
+  const sortedCities = useMemo(
+    () => TimeCalculator.sortForDisplay(cities, baseZone.cityId),
+    [cities, baseZone.cityId]
+  );
 
   const handleRemoveCity = (cityId: string) => {
     removeCity(cityId);
