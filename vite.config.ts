@@ -5,7 +5,7 @@ import path from 'path'
 
 /** 首屏 3D 要用到的文件；贴图与 GlobeScene.loadEarth 的第一批一致 */
 const GLOBE_FILES =
-  /^assets\/((GlobeScene|Globe3D)-.*\.js|earth-(day-small|lights-small|relief|water)-.*\.webp)$/
+  /^assets\/((GlobeScene|Globe3D|three)-.*\.js|earth-(day-small|lights-small|relief|water)-.*\.webp)$/
 
 /**
  * 解析 HTML 时就开始下载 3D 代码和贴图，不用等主程序跑起来再一层层发现。
@@ -21,13 +21,15 @@ const preloadGlobe = (): Plugin => {
     },
     transformIndexHtml: {
       order: 'post',
-      handler(html, { bundle }) {
+      handler(html, { bundle, path: page }) {
+        // 造岛页不用地球
+        if (page !== '/index.html') return html
         const files = Object.keys(bundle ?? {}).filter(file =>
           GLOBE_FILES.test(file)
         )
         // 文件改名后没匹配上会悄悄退回慢的加载方式，直接让构建失败
-        if (files.length !== 6) {
-          throw new Error(`预加载清单应有 6 个文件，实际：${files.join(', ')}`)
+        if (files.length !== 7) {
+          throw new Error(`预加载清单应有 7 个文件，实际：${files.join(', ')}`)
         }
         const urls = JSON.stringify(files.map(file => base + file))
         const script = `(function(){try{var s=JSON.parse(localStorage.getItem('world-time-settings'));if(s&&s.state.preferredView==='2d')return}catch(e){}
@@ -60,9 +62,15 @@ export default defineConfig({
     // three.js 单独一个按需加载的包，约 500 kB（gzip 130 kB）
     chunkSizeWarningLimit: 600,
     rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'index.html'),
+        island: path.resolve(__dirname, 'island/index.html'),
+      },
       output: {
         manualChunks: {
           'luxon': ['luxon'],
+          // 地球和造岛共用；只有用到的部分会打进来
+          'three': ['three'],
           'react-vendor': ['react', 'react-dom'],
         }
       }

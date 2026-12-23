@@ -37,21 +37,23 @@ def unpack(payload, stage):
         if len(archive.filelist) > 512 or sum(f.file_size for f in archive.filelist) > MAX_SIZE:
             raise ValueError('Archive too large')
         (stage / 'assets').mkdir()
+        (stage / 'island').mkdir()
         for member in archive.filelist:
             name = member.filename
-            if name == 'assets/':
+            if name in ('assets/', 'island/'):
                 continue
-            if not re.fullmatch(r'index\.html|favicon\.svg|assets/[\w.-]+-[\w-]{8,}\.[\w]+', name):
+            if not re.fullmatch(r'(?:island/)?index\.html|favicon\.svg|assets/[\w.-]+-[\w-]{8,}\.[\w]+', name):
                 raise ValueError('Unexpected file in build')
             # Only create regular files, never reproduce ZIP permissions or links.
             with (stage / name).open('xb') as output:
                 output.write(archive.read(member))
-    html = (stage / 'index.html').read_text()
-    entries = re.findall(r'(?:src|href)="/assets/([^"/]+)"', html)
-    if not any(name.endswith('.js') for name in entries) or not any(name.endswith('.css') for name in entries):
-        raise ValueError('Missing JS or CSS entry point')
-    if not all((stage / 'assets' / name).is_file() for name in entries):
-        raise ValueError('Incomplete build')
+    for page in ('index.html', 'island/index.html'):
+        html = (stage / page).read_text()
+        entries = re.findall(r'(?:src|href)="/assets/([^"/]+)"', html)
+        if not any(name.endswith('.js') for name in entries) or not any(name.endswith('.css') for name in entries):
+            raise ValueError(f'Missing JS or CSS entry point in {page}')
+        if not all((stage / 'assets' / name).is_file() for name in entries):
+            raise ValueError(f'Incomplete build for {page}')
 
 
 def receive(sha, size, checksum):

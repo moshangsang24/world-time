@@ -1,8 +1,12 @@
 import React from 'react';
-import { Globe, Settings, Info, Moon, Sun } from 'lucide-react';
+import { Globe, Settings, Info, Moon, Mountain, Sun } from 'lucide-react';
 import { useTimeState } from '@hooks/useTimeState';
 import { useSettingsStore } from '@store/settingsStore';
 import { Button } from '@components/common/Button';
+
+const ISLAND_URL = window.location.hostname === 'efunrose.com'
+  ? 'https://island.efunrose.com/'
+  : `${import.meta.env.BASE_URL}island/`;
 
 interface HeaderProps {
   onSettingsClick?: () => void;
@@ -58,6 +62,18 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* 右侧 - 控制按钮 */}
       <div className="flex items-center space-x-2">
+        {/* 造岛是另一个页面 */}
+        <a
+          href={ISLAND_URL}
+          title="造一座岛"
+          aria-label="造一座岛"
+          className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm text-gray-700 hover:bg-gray-100
+                     dark:text-gray-300 dark:hover:bg-gray-800"
+        >
+          <Mountain className="h-4 w-4" />
+          <span className="hidden md:inline">造岛</span>
+        </a>
+
         {/* 主题切换 */}
         <Button
           variant="ghost"

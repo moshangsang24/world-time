@@ -23,7 +23,7 @@ npm test            # vitest run，测试文件为 src/**/*.test.{ts,tsx}
 ## 技术栈
 
 React 18 + TypeScript + Vite 5 + Zustand 4 + Luxon + Tailwind CSS 3。
-3D 用原生 `three`，不用 React Three Fiber。`three` 只能从 `globe/` 和 `utils/coordinateUtils.ts` 引用（纯数学函数在 `utils/mathUtils.ts`，不依赖 three），这两处都只在懒加载的 `Globe3D` 里用到；在别处引用会让它进入首屏包。
+3D 用原生 `three`，不用 React Three Fiber。世界时间里 `three` 只能从 `globe/` 和 `utils/coordinateUtils.ts` 引用（纯数学函数在 `utils/mathUtils.ts`，不依赖 three），这两处都只在懒加载的 `Globe3D` 里用到；在别处引用会让它进入首屏包。
 
 ## 架构（以实际挂载为准）
 
@@ -55,7 +55,7 @@ main.tsx → App → MainLayout
   - `labelLayout.ts`：标签避让（纯函数）；`sceneObjects.ts`：星空、时刻环、指针、地轴；`earthMaterial.ts`：着色器；`useGlobeGestures.ts`：拖动、捏合、点击、双击、`Ctrl`+滚轮。
   - 月球：`moonMaterial.ts` 的 `MOON_DISTANCE` 是缩短后的画面距离；转到镜头和地球之间时由 `moonVisibility` 淡出。`GlobeMode` 的 `from-moon` 是从月球看地球，`moon` 是绕着月球看月球：此时月球推远到 `MOON_FOCUS_DISTANCE`、镜头围着 `target`（不再是地心）转，高清月面和坡度贴图也在这时才加载。切到 2D 前要先退出 `moon`。
   - **月亮默认关闭**（`settingsStore.showMoon`，设置面板里打开）：关闭时不下载月面贴图，月球、标签、月相、两个月球视角和 2D 图标全部不显示。新增月亮相关界面都要判断它。
-  - **加载**：`vite.config.ts` 的 `preloadGlobe` 在 HTML 里就开始下载 3D 代码和第一批贴图（用户停在 2D 时不下载；这些文件改名要同步改 `GLOBE_FILES`，否则构建报错）。期间由 `GlobePoster` 用内嵌的 `earth-poster.webp` 画一个同位置、同昼夜的占位地球（`poster.ts`，明暗是 `earthMaterial.ts` 的简化版），第一帧画好后淡出。构图公式在 `framing.ts`，两边共用。这三个文件在首屏包里，**不能引用 three**。高清图空闲时才下，省流量 / 慢网络时等放大再下。
+  - **加载**：`vite.config.ts` 的 `preloadGlobe` 在 HTML 里就开始下载 3D 代码和第一批贴图（用户停在 2D 时不下载；这些文件改名要同步改 `GLOBE_FILES`，否则构建报错；`three` 是地球和造岛共用的包）。期间由 `GlobePoster` 用内嵌的 `earth-poster.webp` 画一个同位置、同昼夜的占位地球（`poster.ts`，明暗是 `earthMaterial.ts` 的简化版），第一帧画好后淡出。构图公式在 `framing.ts`，两边共用。这三个文件在首屏包里，**不能引用 three**。高清图空闲时才下，省流量 / 慢网络时等放大再下。
   - 出错（无 WebGL、贴图失败、上下文丢失）由 `EarthVisualization` 退回 2D，不改 `preferredView`。
 - **时间控制条**（`components/time/timeline/`）：
   - 指针固定在正中，拖的是带子（`useTapeDrag`），所以向左拖时间前进；可见范围由 `visibleHours(width)` 决定。
@@ -78,6 +78,17 @@ src/hooks/  src/store/  src/utils/  src/data/  src/types/
 ```
 
 各目录有 `index.ts` barrel，但业务代码基本不用；全局样式只在 `src/index.css`。
+
+## 造岛页（`src/island/`，网址 `/island/`）
+
+独立页面，与世界时间只共用 `MathUtils`、`index.css`、React 和 three；不要互相引用组件或 store。入口是 `island/index.html`（Vite 多入口，见 `vite.config.ts` 的 `rollupOptions.input`）。方案见 `docs/造岛方案.md`。
+
+- `core/`：纯函数，有测试，**不引用 three 和 DOM**（要在 Worker 里跑）。高度 0 是海平面，1 约 2000 米；参数都在 512 分辨率下调出，按 `REFERENCE_SIZE` 换算。`erosion.ts` 水滴侵蚀与塌方，`flow.ts` 河流，`rain.ts` 一场雨（40 批的生成器），`generate.ts` 随机岛与起伏，`brush.ts` 笔刷，`history.ts` 时间线。
+- `fresh`：捏过但没淋过雨的地方。光滑坡面汇不成河，第一次下雨时按它补上起伏，补过就清零。
+- `erosion.worker.ts`：页面收到一批、画完再要下一批，所以停雨只是不再要；用 `requestId` 丢掉过期回复。
+- `IslandController.ts`：把地形、Worker、场景、时间线、自动保存（IndexedDB）接在一起，React 用 `useSyncExternalStore` 订阅。
+- `scene/`：高度和河流放进一张浮点贴图，顶点、法线、颜色都在着色器里算（`materials.ts`）；网格每边 512，触屏设备 384。按需重绘，下雨时才连续画。
+- 笔刷的速度随高度变化时必须平缓，突变会在坡上撑出台阶。
 
 ## 状态管理与数据流
 

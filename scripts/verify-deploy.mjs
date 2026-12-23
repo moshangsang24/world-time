@@ -8,36 +8,63 @@ import { setTimeout as delay } from 'node:timers/promises'
 const { DEPLOY_HOST, DEPLOY_PORT, DEPLOY_USER, GITHUB_SHA, CHECKSUM, ROLLBACK } = process.env
 const keyDir = process.argv[2]
 const origin = `https://${DEPLOY_HOST}`
+const islandOrigin = 'https://island.efunrose.com'
 const sha256 = data => createHash('sha256').update(data).digest('hex')
 
-async function download(path) {
-  const response = await fetch(`${origin}/${path}`, {
+async function download(site, path) {
+  const response = await fetch(`${site}/${path}`, {
     signal: AbortSignal.timeout(12_000), redirect: 'error', cache: 'no-store',
   })
-  if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`)
+  if (!response.ok) throw new Error(`${response.url}: HTTP ${response.status}`)
   return Buffer.from(await response.arrayBuffer())
+}
+
+function render(site) {
+  return execFileSync('google-chrome', [
+    '--headless', '--disable-dev-shm-usage', '--window-size=1440,900',
+    '--use-angle=swiftshader', '--virtual-time-budget=3000', '--dump-dom', `${site}/`,
+  ], { encoding: 'utf8', timeout: 25_000, maxBuffer: 8 * 1024 * 1024,
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: 'C.UTF-8' } })
+}
+
+async function verifySite(site, page, commit, files) {
+  const version = JSON.parse(await download(site, 'version.json'))
+  if (version.commit !== commit) throw new Error(`Wrong public version on ${site}`)
+  const entries = Object.entries(files).filter(([name]) => !name.endsWith('.html') || name === page)
+  for (let i = 0; i < entries.length; i += 6) {
+    await Promise.all(entries.slice(i, i + 6).map(async ([name, hash]) => {
+      const bytes = await download(site, name === page ? '' : name)
+      if (sha256(bytes) !== hash) throw new Error(`File mismatch on ${site}: ${name}`)
+    }))
+  }
+  console.log(`Verified ${commit}, ${entries.length} files on ${site}`)
 }
 
 async function verify({ commit, files }) {
   if (!commit.startsWith(ROLLBACK || GITHUB_SHA)) throw new Error('Unexpected target')
-  const version = JSON.parse(await download('version.json'))
-  if (version.commit !== commit) throw new Error('Wrong public version')
-  const entries = Object.entries(files)
-  for (let i = 0; i < entries.length; i += 6) {
-    await Promise.all(entries.slice(i, i + 6).map(async ([name, hash]) => {
-      const bytes = await download(name === 'index.html' ? '' : name)
-      if (sha256(bytes) !== hash) throw new Error(`File mismatch: ${name}`)
-    }))
-  }
-  const dom = execFileSync('google-chrome', [
-    '--headless', '--disable-dev-shm-usage', '--window-size=1440,900',
-    '--virtual-time-budget=3000', '--dump-dom', `${origin}/`,
-  ], { encoding: 'utf8', timeout: 25_000, maxBuffer: 8 * 1024 * 1024,
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: 'C.UTF-8' } })
+  await verifySite(origin, 'index.html', commit, files)
+  const dom = render(origin)
   if (!dom.includes('aria-label="时间"') || !dom.includes('<canvas')) {
     throw new Error('The time controls or visualization did not render')
   }
-  console.log(`Verified ${commit}, ${entries.length} files and the rendered UI`)
+  // Releases from before the island launch can still be rolled back to.
+  if (ROLLBACK && !files['island/index.html']) return
+  if (!files['island/index.html'] || !dom.includes(`href="${islandOrigin}/"`)) {
+    throw new Error('Missing island entry or navigation link')
+  }
+  const legacy = await fetch(`${origin}/island/?check=1`, {
+    signal: AbortSignal.timeout(12_000), redirect: 'manual',
+  })
+  if (legacy.status !== 301 || legacy.headers.get('location') !== `${islandOrigin}/?check=1`) {
+    throw new Error('Incorrect island redirect')
+  }
+  await verifySite(islandOrigin, 'island/index.html', commit, files)
+  const island = render(islandOrigin)
+  if (!island.includes('<canvas') || !island.includes('aria-label="工具"') ||
+      !island.includes(`href="${origin}/"`) || island.includes('role="alert"')) {
+    throw new Error('Island rendering or navigation failed')
+  }
+  console.log('Verified both rendered pages, navigation links and island redirect')
 }
 
 let command, archive
