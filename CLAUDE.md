@@ -110,6 +110,21 @@ src/hooks/  src/store/  src/utils/  src/data/  src/types/
 - 画法：少数“主角”拖几秒长的发光轨迹，其余的用 `veil()`（`experiments/types.ts`）按到邻居的距离定亮度，叠在一起时不过曝、散开后退成背景。磁铁摆的轨迹颜色是预先算出的归宿。
 - `ChaosLab.ts` 管时钟、画布、地图和当前实验，React 用 `useSyncExternalStore` 订阅；当前实验记在网址的 `#` 后面。
 
+## 窗外（`src/window/`，网址 `/window/`）
+
+独立页面，不用 three，自己写 WebGL2。方案见 `docs/窗外方案.md`。
+
+- `core/`：纯函数和模拟，有测试。`climate.ts` 是天气的因果（用户只给气温、雨雪、时间，雨还是雪、雾、冰花、积雪都由它推出）；`water.ts` 玻璃上的水（细水珠按格子存、不动；大的才是会滑的 `Drop`）；`frost.ts` 冰花生长；`traffic.ts` 车和行人。
+- `scene/`：`street.ts` 用 canvas 2D 画静态街景，**不引用 DOM**（在 `street.worker.ts` 里跑，旧浏览器退回主线程），也不要用 `ctx.filter`（Safari 不支持）；`props.ts` 画每帧会动的东西；两者共用 `StreetView` 的透视。`palette.ts` 是一天的配色；`room.ts` 窗框、窗台和布局。
+- 街景里每扇窗的随机数要一次取全，否则亮灯比例一变，后面的窗户全跟着变。
+- `render/Renderer.ts`：窗外 → 逐级模糊加光斑 → 玻璃合成。细水珠和擦痕画在常驻的贴图上，靠 `GlassWater.takeChanges()` 增量更新；`shaders.ts` 开头写了 y 方向的约定。
+- 冰花一次长完，每段记下出生时刻，靠 `frost` 这个数前后播放。
+- `WindowScene.ts` 管天气、时钟和每一帧，React 用 `useSyncExternalStore` 订阅。帧率低时自动降分辨率。
+
+## 多个站点
+
+页面清单在 `scripts/world-time-sites.json`（Vite 多入口、`siteUrl`、发布脚本都读它）。发布检查要求：每个页面都有指向其他所有页面的链接（操作条淡出时也要留在 DOM 里），有 `<canvas>` 和清单里 `control` 对应的 `aria-label`。加新页面时，服务器上的清单、nginx 和证书要先配好再合并，否则发布会失败。
+
 ## 状态管理与数据流
 
 三份 Zustand store，互不直接调用，跨 store 的聚合放在 hooks 里。

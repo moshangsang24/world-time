@@ -57,7 +57,7 @@ const Playground: React.FC<{
     <>
       <header className="pointer-events-none absolute inset-x-4 top-3.5 flex items-start justify-between md:inset-x-6 md:top-5 short:top-2">
         <div>
-          <h1 className="text-lg font-semibold leading-10 md:text-xl md:leading-7">
+          <h1 className="whitespace-nowrap text-base font-semibold leading-10 md:text-xl md:leading-7">
             造一座岛
           </h1>
           <p className="hidden text-xs text-slate-400 md:block short:hidden">

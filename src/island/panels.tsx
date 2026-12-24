@@ -110,7 +110,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
   onSaveImage,
 }) => {
   const style = `flex h-10 items-center gap-1.5 rounded-[10px] border border-white/15 bg-[#0c1624]/85
-                 px-2.5 text-[13px] text-slate-200 transition-colors hover:bg-slate-700/80 hover:text-white lg:px-3.5
+                 px-2 text-[13px] text-slate-200 transition-colors hover:bg-slate-700/80 hover:text-white sm:px-2.5 lg:px-3.5
                  short:h-9`;
   const buttons = [
     { label: '随机一座', icon: Dices, onClick: onRandomize, always: true },
@@ -118,7 +118,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({
     { label: '存成图片', icon: Download, onClick: onSaveImage },
   ];
   return (
-    <div data-panel className="flex gap-1.5 md:gap-2">
+    <div data-panel className="flex gap-1 sm:gap-1.5 md:gap-2">
       {buttons.map(({ label, icon: Icon, onClick, always }) => (
         <button
           key={label}
@@ -142,6 +142,15 @@ export const ActionBar: React.FC<ActionBarProps> = ({
       >
         <Orbit className="h-4 w-4" />
         <span className="hidden lg:inline">混沌</span>
+      </a>
+      <a
+        href={siteUrl('island', 'window')}
+        aria-label="窗外"
+        title="窗外"
+        className={style}
+      >
+        <CloudRain className="h-4 w-4" />
+        <span className="hidden lg:inline">窗外</span>
       </a>
       <a href={siteUrl('island', 'main')} aria-label="世界时间" title="世界时间" className={style}>
         <Clock className="h-4 w-4" />

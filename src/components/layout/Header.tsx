@@ -1,5 +1,5 @@
 import React from 'react';
-import { Globe, Settings, Info, Moon, Mountain, Orbit, Sun } from 'lucide-react';
+import { Globe, Settings, Info, Moon, CloudRain, Mountain, Orbit, Sun } from 'lucide-react';
 import { useTimeState } from '@hooks/useTimeState';
 import { useSettingsStore } from '@store/settingsStore';
 import { Button } from '@components/common/Button';
@@ -29,7 +29,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center space-x-2">
           <Globe className="w-6 h-6 text-primary-500" />
           <h1 className="whitespace-nowrap text-base sm:text-xl short:text-base font-bold text-gray-900 dark:text-white">
-            世界时间可视化
+            世界时间<span className="hidden sm:inline">可视化</span>
           </h1>
         </div>
         
@@ -59,7 +59,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* 右侧 - 控制按钮 */}
       <div className="flex items-center sm:space-x-2">
-        {/* 造岛、混沌实验室是另外两个页面 */}
+        {/* 造岛、混沌实验室、窗外是另外几个页面 */}
         <a
           href={siteUrl('main', 'chaos')}
           title="混沌实验室"
@@ -79,6 +79,16 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <Mountain className="h-4 w-4" />
           <span className="hidden md:inline">造岛</span>
+        </a>
+        <a
+          href={siteUrl('main', 'window')}
+          title="窗外"
+          aria-label="窗外"
+          className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm text-gray-700 hover:bg-gray-100
+                     dark:text-gray-300 dark:hover:bg-gray-800"
+        >
+          <CloudRain className="h-4 w-4" />
+          <span className="hidden md:inline">窗外</span>
         </a>
 
         {/* 主题切换 */}
