@@ -1,9 +1,16 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { DateTime } from 'luxon';
 import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ListChecks,
   Pause,
   Play,
   RotateCcw,
@@ -18,6 +25,8 @@ import { useScrollControl } from '@hooks/useScrollControl';
 import { MoonCalculator } from '@utils/moonCalculations';
 import { TimeCalculator, TimeFormatter } from '@utils/timeCalculations';
 import { CityCompare } from './timeline/CityCompare';
+import { ComparePicker } from './timeline/ComparePicker';
+import { pickedIds, togglePicked } from './timeline/comparePick';
 import { MoonTape } from './timeline/MoonTape';
 import { MoonYear } from './timeline/MoonYear';
 import { TimeTape } from './timeline/TimeTape';
@@ -74,6 +83,8 @@ export const TimeSlider: React.FC = () => {
   const setShowYearBand = useSettingsStore(state => state.setShowYearBand);
   const compareCities = useSettingsStore(state => state.compareCities);
   const setCompareCities = useSettingsStore(state => state.setCompareCities);
+  const comparePick = useSettingsStore(state => state.comparePick);
+  const setComparePick = useSettingsStore(state => state.setComparePick);
   const playbackSpeed = useSettingsStore(state => state.playbackSpeed);
   const setPlaybackSpeed = useSettingsStore(state => state.setPlaybackSpeed);
 
@@ -95,6 +106,19 @@ export const TimeSlider: React.FC = () => {
     () => TimeCalculator.sortForDisplay(cities, baseZone.cityId),
     [cities, baseZone.cityId]
   );
+  const sortedIds = sortedCities.map(city => city.id);
+  const comparedCities = pickedIds(sortedIds, comparePick).map(
+    id => sortedCities.find(city => city.id === id)!
+  );
+  const pickerButtonRef = useRef<HTMLButtonElement>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const closePicker = useCallback(() => setPickerOpen(false), []);
+  // 沉浸模式下控件淡出，弹窗也跟着收起
+  const idle = useVisualizationStore(state => state.idle);
+  const canPick = compareCities && !lunar && !idle;
+  useEffect(() => {
+    if (!canPick) setPickerOpen(false);
+  }, [canPick]);
   const baseCity =
     cities.find(city => city.id === baseZone.cityId) ?? null;
 
@@ -147,9 +171,12 @@ export const TimeSlider: React.FC = () => {
     />
   ) : compareCities ? (
     <CityCompare
-      cities={sortedCities}
+      cities={comparedCities}
       baseCityId={baseZone.cityId}
       compact={isShort}
+      onRemove={id =>
+        setComparePick(togglePicked(sortedIds, comparePick, id))
+      }
     />
   ) : (
     <TimeTape
@@ -296,6 +323,31 @@ export const TimeSlider: React.FC = () => {
                 <Rows3 className="w-4 h-4" />
                 <span className="short:hidden">对比城市</span>
               </button>
+            )}
+            {!lunar && compareCities && (
+              <button
+                ref={pickerButtonRef}
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={pickerOpen}
+                onClick={() => setPickerOpen(!pickerOpen)}
+                aria-label="选城市"
+                title="挑哪几个城市来对比、调整顺序"
+                className={`${buttonClass} ${idleClass}`}
+              >
+                <ListChecks className="w-4 h-4" />
+                <span className="hidden md:inline short:hidden">选城市</span>
+              </button>
+            )}
+            {pickerOpen && pickerButtonRef.current && (
+              <ComparePicker
+                cities={sortedCities}
+                baseCityId={baseZone.cityId}
+                pick={comparePick}
+                onChange={setComparePick}
+                anchor={pickerButtonRef.current}
+                onClose={closePicker}
+              />
             )}
             <button
               type="button"

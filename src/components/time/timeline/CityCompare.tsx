@@ -1,4 +1,5 @@
 import React, { useMemo, useRef } from 'react';
+import { X } from 'lucide-react';
 import { useElementWidth } from '@hooks/useElementWidth';
 import type { CityTimeData } from '@/types/time';
 import { SkyStrip } from './SkyStrip';
@@ -12,9 +13,17 @@ interface CityRowProps {
   isBase: boolean;
   width: number;
   hours: number;
+  /** 不再对比这个城市；只剩一行时没有 */
+  onRemove?: () => void;
 }
 
-const CityRow: React.FC<CityRowProps> = ({ city, isBase, width, hours }) => {
+const CityRow: React.FC<CityRowProps> = ({
+  city,
+  isBase,
+  width,
+  hours,
+  onRemove,
+}) => {
   const { currentTime, latitude, longitude } = city;
   const altitudes = useMemo(
     () => sampleAltitudes(currentTime, hours, SAMPLES, latitude, longitude),
@@ -22,7 +31,7 @@ const CityRow: React.FC<CityRowProps> = ({ city, isBase, width, hours }) => {
   );
 
   return (
-    <div className="relative h-6 rounded-md overflow-hidden">
+    <div className="group relative h-6 rounded-md overflow-hidden">
       <SkyStrip altitudes={altitudes} />
       {hourTicks(currentTime, hours)
         .filter(({ time }) => time.hour % 3 === 0)
@@ -57,6 +66,22 @@ const CityRow: React.FC<CityRowProps> = ({ city, isBase, width, hours }) => {
       >
         {currentTime.toFormat('HH:mm')}
       </span>
+      {/* 触屏没有悬停，在“选城市”里去掉 */}
+      {onRemove && (
+        <button
+          type="button"
+          onClick={onRemove}
+          // 整行都能拖，按在这里不要当成拖动或点按时刻
+          onPointerDown={event => event.stopPropagation()}
+          aria-label={`不对比${city.name}`}
+          title="不对比这个城市（不会从列表里删除）"
+          className="hidden [@media(hover:hover)]:grid absolute right-1 top-0.5 h-5 w-5 place-items-center rounded
+                     bg-black/65 text-white opacity-0 transition-opacity hover:bg-black
+                     group-hover:opacity-100 focus-visible:opacity-100"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      )}
     </div>
   );
 };
@@ -67,6 +92,7 @@ interface CityCompareProps {
   baseCityId: string | null;
   /** 矮屏时只露出两行多一点 */
   compact?: boolean;
+  onRemove: (cityId: string) => void;
 }
 
 /** 每个城市一行天色带，同一竖线是同一时刻；拖动任意一行调时间 */
@@ -74,6 +100,7 @@ export const CityCompare: React.FC<CityCompareProps> = ({
   cities,
   baseCityId,
   compact = false,
+  onRemove,
 }) => {
   const rowsRef = useRef<HTMLDivElement>(null);
   const width = useElementWidth(rowsRef);
@@ -102,6 +129,9 @@ export const CityCompare: React.FC<CityCompareProps> = ({
               isBase={city.id === baseCityId}
               width={width}
               hours={hours}
+              onRemove={
+                cities.length > 1 ? () => onRemove(city.id) : undefined
+              }
             />
           ))}
       </div>
