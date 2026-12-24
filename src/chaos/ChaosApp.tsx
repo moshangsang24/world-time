@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import { Clock, HelpCircle, Mountain, X } from 'lucide-react';
+import { Clock, CloudRain, HelpCircle, Mountain, X } from 'lucide-react';
 import { ChaosLab } from './ChaosLab';
 import type { LabTab } from './layout';
 import {
@@ -139,6 +139,15 @@ const Laboratory: React.FC<{ lab: ChaosLab; root: HTMLElement }> = ({
           >
             <Mountain className="h-4 w-4" />
             <span className="hidden lg:inline">造岛</span>
+          </a>
+          <a
+            href={siteUrl('chaos', 'window')}
+            aria-label="窗外"
+            title="窗外"
+            className={headerButton}
+          >
+            <CloudRain className="h-4 w-4" />
+            <span className="hidden lg:inline">窗外</span>
           </a>
           <a
             href={siteUrl('chaos', 'main')}
