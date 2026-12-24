@@ -33,6 +33,7 @@ main.tsx → App → MainLayout
                     ├─ Sidebar → WorldClock → CityTimeCard
                     │            AddCityPanel（在线搜索 + 常用城市）
                     ├─ SettingsPanel（齿轮打开：基准城市、跟随设备时区、云层和月亮开关、卡片样式、主题）
+                    ├─ AmbientPanel（lazy，从设置面板进入：锁屏动画的预览和配置）
                     ├─ EarthVisualization（2D/3D 切换、选中城市面板）
                     │     ├─ Globe3D（lazy，默认）→ GlobeScene
                     │     └─ WorldMap2D
@@ -71,6 +72,12 @@ main.tsx → App → MainLayout
   - 起点必须与 2D 地图重合：依赖 `fitViewport` 和 `WorldMap2D` 的 `capture()`，`morph.test.ts` 有核对。
   - 变形途中 `GlobeScene.morph < 1`，拖动、缩放无效，转向请求攒到结束后执行。
 - **沉浸模式**（`hooks/useImmersive.ts`，只在 `EarthVisualization` 调用一次）：`visualizationStore.immersive` / `idle`。新增浮在地图上的控件要在 `idle` 时淡出。
+- **锁屏动画**（`components/ambient/`，只在 3D 里）：沉浸模式控件淡出后再过几秒开始；时间不是实时的时候不放。
+  - `config.ts`：配置类型、预设、`playlist`（此刻轮流放哪些镜头）、`sanitizeConfig`。在首屏包里，**不能引用 three**。配置存在 `ambientStore`（`world-time-ambient`），改预设的任意一项就变成 `custom`。
+  - `director.ts`：排片。轮流换镜头，插播日出日落和整点；`AmbientStage.tsx` 出文字和换镜头时盖的那层黑，全屏和设置预览共用。
+  - `globe/shots.ts`：机位数学（纯函数，有测试）。`planShot` 按此刻的太阳、月亮选景，`poseShot` 给出途中的机位。取景参考和地名在 `globe/regions.ts`。加新镜头要改 `ShotKind`、这两个函数和面板的 `SHOT_INFO`。
+  - 场景入口是 `GlobeScene.setAmbient(镜头 | null)`：期间连续重绘、不理会拖动，`null` 时回到用户原来的视角。两个月亮镜头由 `prepareMoon` 按需下载贴图，不受 `showMoon` 影响。
+  - 唤醒逻辑在 `useImmersive`：忽略鼠标没动时浏览器补发的 `pointermove`；锁屏时唤醒的那一下不改时间、不选城市。
 - 视图选择是 `settingsStore.preferredView`（持久化，默认 `3d`）；视角是 `visualizationStore.globeMode`（不持久化）。
 - 贴图在 `src/assets/textures/`，来源见其中的 README。
 

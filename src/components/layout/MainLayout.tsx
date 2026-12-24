@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { SettingsPanel } from './SettingsPanel';
@@ -6,6 +6,9 @@ import { TimeSlider } from '@components/time/TimeSlider';
 import { useVisualizationStore } from '@store/visualizationStore';
 import { ImmersiveClock } from './ImmersiveClock';
 import { useBreakpoint } from '@hooks/useWindowSize';
+
+// 预览里有一个真的 3D 场景，打开时才下载
+const AmbientPanel = lazy(() => import('@components/ambient/AmbientPanel'));
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -18,12 +21,14 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
 }) => {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
+  const [showAmbient, setShowAmbient] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const { isMd: isWide, isShort } = useBreakpoint();
   // 手机横屏虽然宽，但放不下常驻侧栏
   const isMd = isWide && !isShort;
   const immersive = useVisualizationStore(state => state.immersive);
   const idle = useVisualizationStore(state => state.idle);
+  const ambient = useVisualizationStore(state => state.ambient);
 
   const handleSidebarToggle = () => {
     setSidebarOpen(!sidebarOpen);
@@ -47,7 +52,11 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   }, [isMd]);
 
   return (
-    <div className="h-screen bg-gray-50 dark:bg-gray-900 flex flex-col">
+    <div
+      className={`h-screen bg-gray-50 dark:bg-gray-900 flex flex-col ${
+        immersive && idle ? 'hide-cursor' : ''
+      }`}
+    >
       {/* 顶部导航栏 */}
       {!immersive && (
         <Header
@@ -91,13 +100,24 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
               <TimeSlider />
             </div>
           )}
-          {immersive && idle && <ImmersiveClock />}
+          {immersive && idle && !ambient && <ImmersiveClock />}
         </main>
       </div>
 
       {/* 设置面板 */}
       {showSettings && (
-        <SettingsPanel onClose={() => setShowSettings(false)} />
+        <SettingsPanel
+          onClose={() => setShowSettings(false)}
+          onOpenAmbient={() => {
+            setShowSettings(false);
+            setShowAmbient(true);
+          }}
+        />
+      )}
+      {showAmbient && (
+        <Suspense fallback={null}>
+          <AmbientPanel onClose={() => setShowAmbient(false)} />
+        </Suspense>
       )}
 
       {/* 帮助信息对话框 */}
@@ -134,7 +154,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
                 <ul className="space-y-1 list-disc list-inside ml-4">
                   <li>← / →：时间后退 / 前进 1 分钟；按住 Shift 为 15 分钟</li>
                   <li>空格键：暂停 / 恢复实时</li>
-                  <li>F：进入 / 退出全屏</li>
+                  <li>F：进入 / 退出全屏；几秒不操作后开始放锁屏动画，动一下鼠标就回来</li>
                   <li>Home键：回到当前时间并恢复实时</li>
                 </ul>
               </div>

@@ -19,3 +19,35 @@ html, body, #root {
 * {
   box-sizing: border-box;
 }
+
+/* 锁屏：鼠标也藏起来 */
+.hide-cursor,
+.hide-cursor * {
+  cursor: none !important;
+}
+
+/* 锁屏"到访城市"的波纹 */
+.ambient-ripple {
+  left: -2.6em;
+  top: -2.6em;
+  width: 5.2em;
+  height: 5.2em;
+  animation: ambient-ripple 4s ease-out infinite;
+}
+
+@keyframes ambient-ripple {
+  from {
+    transform: scale(0.15);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-ripple {
+    animation: none;
+  }
+}

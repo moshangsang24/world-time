@@ -1,4 +1,6 @@
 import React, {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useMemo,
@@ -14,12 +16,20 @@ import { useTimeStore } from '@store/timeStore';
 import { useVisualizationStore } from '@store/visualizationStore';
 import { SunPositionCalculator } from '@utils/sunCalculations';
 import type { CityTimeData } from '@/types/time';
+import { activeConfig, useAmbientStore } from '@store/ambientStore';
 import { GlobeScene, type GlobeMarker } from './GlobeScene';
 import { HOUR_RING_INNER } from './sceneObjects';
 import { cloudDriftAt } from './astronomy';
 import { homeView } from './framing';
 import { MoonInfo } from './MoonInfo';
 import { useGlobeGestures } from './useGlobeGestures';
+
+// 全屏静止后才用得到
+const AmbientStage = lazy(() =>
+  import('@components/ambient/AmbientStage').then(module => ({
+    default: module.AmbientStage,
+  }))
+);
 
 interface Globe3DProps {
   cities: CityTimeData[];
@@ -37,6 +47,9 @@ interface Globe3DProps {
   onShown: () => void;
   onMorphEnd: (shape: 'map' | 'globe') => void;
 }
+
+/** 控件淡出后再等一会儿才开始放锁屏动画（毫秒） */
+const AMBIENT_DELAY = 4000;
 
 const formatHours = (hours: number): string => {
   const minutes = Math.floor(hours * 60) % 1440;
@@ -77,6 +90,48 @@ export const Globe3D: React.FC<Globe3DProps> = ({
   const lunar = mode === 'moon' || mode === 'from-moon';
   const immersive = useVisualizationStore(state => state.immersive);
   const idle = useVisualizationStore(state => state.idle);
+  const lockRequested = useVisualizationStore(state => state.lockRequested);
+  const setAmbient = useVisualizationStore(state => state.setAmbient);
+  const isRealTime = useTimeStore(state => state.isRealTime);
+  const ambientEnabled = useAmbientStore(state => state.enabled);
+  const ambientStyle = useAmbientStore(state => state.style);
+  const customAmbient = useAmbientStore(state => state.custom);
+  const ambientConfig = useMemo(
+    () => activeConfig({ style: ambientStyle, custom: customAmbient }),
+    [ambientStyle, customAmbient]
+  );
+
+  // 用户把时间拨到别处或在播放时不放：那时他在看时间，锁屏的钟也会是错的
+  const canPlayAmbient =
+    immersive &&
+    idle &&
+    ready &&
+    settled &&
+    shape === 'globe' &&
+    isRealTime &&
+    (ambientEnabled || lockRequested);
+  const [ambientActive, setAmbientActive] = useState(false);
+  // 停止后还要淡出一下，之后才卸载
+  const [ambientMounted, setAmbientMounted] = useState(false);
+  useEffect(() => {
+    if (!canPlayAmbient) {
+      setAmbientActive(false);
+      return;
+    }
+    const timer = setTimeout(
+      () => {
+        setAmbientMounted(true);
+        setAmbientActive(true);
+      },
+      lockRequested ? 0 : AMBIENT_DELAY
+    );
+    return () => clearTimeout(timer);
+  }, [canPlayAmbient, lockRequested]);
+  useEffect(() => {
+    setAmbient(ambientActive);
+    return () => setAmbient(false);
+  }, [ambientActive, setAmbient]);
+  const handleAmbientStopped = useCallback(() => setAmbientMounted(false), []);
 
   const baseCity = cities.find(city => city.id === baseCityId) ?? null;
   const baseLatitude = baseCity?.latitude ?? null;
@@ -414,7 +469,18 @@ export const Globe3D: React.FC<Globe3DProps> = ({
         </p>
       )}
 
-      {mode === 'moon' && settled && <MoonInfo />}
+      {mode === 'moon' && settled && !ambientMounted && <MoonInfo />}
+
+      {ambientMounted && sceneRef.current && (
+        <Suspense fallback={null}>
+          <AmbientStage
+            scene={sceneRef.current}
+            config={ambientConfig}
+            active={ambientActive}
+            onStopped={handleAmbientStopped}
+          />
+        </Suspense>
+      )}
 
       <div
         data-globe-control

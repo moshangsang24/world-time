@@ -11,7 +11,9 @@ import {
   NoColorSpace,
   Object3D,
   PerspectiveCamera,
+  PlaneGeometry,
   Points,
+  Quaternion,
   RepeatWrapping,
   SRGBColorSpace,
   Scene,
@@ -22,7 +24,6 @@ import {
   TextureLoader,
   Vector3,
   WebGLRenderer,
-  type Quaternion,
 } from 'three';
 import dayUrl from '@/assets/textures/earth-day.webp';
 import dayFinestUrl from '@/assets/textures/earth-day-8k.webp';
@@ -73,12 +74,15 @@ import {
   createMoonMaterial,
 } from './moonMaterial';
 import { flatHeight, morphPose, morphStage, rollBetween } from './morph';
+import { describeCamera, poseShot, type ShotPlan, type Sky } from './shots';
+import { isMoonShot } from '@components/ambient/config';
 import { labelOffset, layoutLabels, type LabelItem, type LabelSide } from './labelLayout';
 import {
   createAxis,
   createBasePointer,
   createEarthGrid,
   createHourRing,
+  createMeteor,
   createStars,
   createSun,
   setOpacity,
@@ -95,6 +99,26 @@ export interface GlobeMarker {
   chip: HTMLElement | null;
   priority: number;
   required?: boolean;
+}
+
+/** 锁屏时正在放的镜头 */
+export interface AmbientShot {
+  plan: ShotPlan;
+  seconds: number;
+  /** 放完后来回移动，不停在终点 */
+  loop: boolean;
+  /** 途中让太阳绕一整圈，看完一天 */
+  spin: boolean;
+  /** 跟着 plan.target 走的标签 */
+  label: HTMLElement | null;
+}
+
+export interface AmbientOptions {
+  /** 降低帧率和分辨率 */
+  saver: boolean;
+  meteors: boolean;
+  /** 低空镜头离得近，电脑上换 8K 图 */
+  finest: boolean;
 }
 
 interface GlobeSceneOptions {
@@ -124,6 +148,16 @@ const RADIANS = Math.PI / 180;
 const CLOUD_FADE = 900;
 /** 放大到这个程度就换更清晰的地球图 */
 const DETAIL_ZOOM = 0.85;
+/** 平时最近看到 0.05；锁屏的低空镜头离地面更近 */
+const NEAR = 0.05;
+const AMBIENT_NEAR = 0.01;
+/** 省电时两帧至少隔多久（毫秒），约 20 帧 */
+const SAVER_INTERVAL = 47;
+const METEOR_SECONDS = 1.1;
+const METEOR_DEPTH = 40;
+/** 两颗流星隔多久（秒） */
+const METEOR_GAP: [number, number] = [90, 260];
+const SUN_SIZE = 16;
 
 const easeInOut = (t: number): number =>
   t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
@@ -173,7 +207,7 @@ const whenIdle = (callback: () => void) => {
 export class GlobeScene {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, 0.05, 250);
+  private readonly camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, NEAR, 250);
   private readonly loader = new TextureLoader();
   private readonly reducedMotion = window.matchMedia(
     '(prefers-reduced-motion: reduce)'
@@ -186,11 +220,12 @@ export class GlobeScene {
   private readonly axis: Group;
   private moon: Mesh<SphereGeometry, ShaderMaterial> | null = null;
   private moonEnabled: boolean;
-  private moonRequested = false;
+  private moonLoad: Promise<void> | null = null;
   private moonOpacity = 0;
   /** 0 月球在地球旁，1 月球被推远、成为主角 */
   private moonFocus = 0;
-  private moonDetailRequested = false;
+  private moonDetailLoad: Promise<void> | null = null;
+  private moonDetailed = false;
   /** 镜头围着转的点 */
   private readonly target = new Vector3();
   private pendingMorph: (() => void) | null = null;
@@ -209,6 +244,22 @@ export class GlobeScene {
   private earthMaterial: ShaderMaterial | null = null;
   private atmosphereMaterial: ShaderMaterial | null = null;
   private basePointer: Group | null = null;
+
+  private ambient: (AmbientShot & { startedAt: number }) | null = null;
+  private ambientOptions: AmbientOptions = {
+    saver: false,
+    meteors: false,
+    finest: false,
+  };
+  /** 锁屏"快转一天"时太阳额外转过的角度 */
+  private sunSpin = 0;
+  private meteor: Mesh<PlaneGeometry, MeshBasicMaterial> | null = null;
+  private meteorPath: {
+    from: Vector3;
+    to: Vector3;
+    startedAt: number;
+  } | null = null;
+  private nextMeteorAt = 0;
 
   private width = 1;
   private height = 1;
@@ -270,9 +321,7 @@ export class GlobeScene {
       alpha: true, // 变形时要透出 2D 地图的底色
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, this.coarsePointer ? 1.75 : 2)
-    );
+    this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.setClearColor(BACKGROUND);
     this.renderer.domElement.className = 'absolute inset-0 block';
     this.renderer.domElement.addEventListener(
@@ -400,6 +449,206 @@ export class GlobeScene {
       this.scene.add(this.basePointer);
     }
     this.invalidate();
+  }
+
+  // ---------- 锁屏 ----------
+
+  /**
+   * 换到锁屏镜头；null 回到用户自己的视角（原样保留，没有动过）。
+   * 期间连续重绘，忽略拖动和缩放。换镜头是硬切，由外面盖一层黑来过渡。
+   */
+  setAmbient(shot: AmbientShot | null) {
+    if (shot) {
+      this.settle();
+      this.ambient = { ...shot, startedAt: performance.now() };
+      this.camera.near = AMBIENT_NEAR;
+      if (this.ambientOptions.finest) void this.loadFinestEarth();
+    } else {
+      if (!this.ambient) return;
+      this.ambient = null;
+      this.sunSpin = 0;
+      this.setHaze(0, 0, SUN_SIZE);
+      this.camera.near = NEAR;
+      this.camera.fov = FIELD_OF_VIEW;
+      this.camera.clearViewOffset();
+      this.camera.updateProjectionMatrix();
+      if (this.meteor) this.meteor.visible = false;
+      this.meteorPath = null;
+      this.applySun();
+    }
+    this.applyPixelRatio();
+    this.invalidate();
+  }
+
+  setAmbientOptions(options: AmbientOptions) {
+    if (options.meteors && !this.ambientOptions.meteors) this.scheduleMeteor();
+    this.ambientOptions = options;
+    this.applyPixelRatio();
+  }
+
+  /** 下载月亮镜头要用的贴图，不影响"月亮"开关。失败返回 false */
+  async prepareMoon(): Promise<boolean> {
+    // 首屏的地球优先
+    if (!this.earthReady) return false;
+    await this.loadMoon();
+    await this.loadMoonDetail();
+    return this.moonDetailed && !this.disposed;
+  }
+
+  launchMeteor() {
+    this.meteor ??= createMeteor();
+    if (!this.meteor.parent) this.scene.add(this.meteor);
+    // 从画面上方斜着往下划；低处被地球挡住
+    const direction = Math.random() < 0.5 ? 1 : -1;
+    const x = MathUtils.randomRange(0.05, 0.6) * -direction;
+    const y = MathUtils.randomRange(0.55, 0.95);
+    this.meteorPath = {
+      from: new Vector3(x, y, 0),
+      to: new Vector3(x + direction * 0.75, y - 0.42, 0),
+      startedAt: performance.now(),
+    };
+    this.scheduleMeteor();
+  }
+
+  /** 给锁屏"仪表"用；不在锁屏时返回 null */
+  describeAmbient() {
+    return this.ambient
+      ? describeCamera(
+          this.ambient.plan.kind,
+          this.camera.position,
+          this.sky()
+        )
+      : null;
+  }
+
+  /** 场景自己的画布，锁屏时在上面加色调 */
+  get canvas(): HTMLCanvasElement {
+    return this.renderer.domElement;
+  }
+
+  private sky(): Sky {
+    return { sun: this.displayedSun, moon: this.displayedMoon };
+  }
+
+  private pixelRatio(): number {
+    const ratio = window.devicePixelRatio || 1;
+    if (this.ambient && this.ambientOptions.saver) return Math.min(ratio, 1);
+    return Math.min(ratio, this.coarsePointer ? 1.75 : 2);
+  }
+
+  private applyPixelRatio() {
+    if (this.renderer.getPixelRatio() !== this.pixelRatio()) {
+      this.renderer.setPixelRatio(this.pixelRatio());
+    }
+  }
+
+  private setHaze(haze: number, warmth: number, sunSize: number) {
+    if (this.atmosphereMaterial) {
+      this.atmosphereMaterial.uniforms.haze.value = haze;
+      this.atmosphereMaterial.uniforms.warmth.value = warmth;
+    }
+    this.sun.scale.setScalar(sunSize);
+  }
+
+  private scheduleMeteor() {
+    this.nextMeteorAt =
+      performance.now() + MathUtils.randomRange(...METEOR_GAP) * 1000;
+  }
+
+  private updateAmbientCamera(shot: NonNullable<typeof this.ambient>, now: number) {
+    const elapsed = (now - shot.startedAt) / 1000 / shot.seconds;
+    let t = MathUtils.clamp(elapsed, 0, 1);
+    if (this.reducedMotion) t = 0.5;
+    else if (shot.loop) t = 0.5 - 0.5 * Math.cos(elapsed * Math.PI);
+    this.sunSpin =
+      shot.spin && !this.reducedMotion
+        ? -360 * MathUtils.smoothstep(0.1, 0.9, t)
+        : 0;
+
+    const pose = poseShot(shot.plan, t, this.camera.aspect, this.sky());
+    this.camera.fov = pose.fieldOfView;
+    this.camera.position.copy(pose.position);
+    this.camera.quaternion.copy(pose.orientation);
+    this.camera.setViewOffset(
+      this.width,
+      this.height,
+      -pose.shiftX * this.width,
+      -pose.shiftY * this.height,
+      this.width,
+      this.height
+    );
+    this.camera.updateMatrixWorld();
+    this.setHaze(pose.haze, pose.warmth, pose.sunSize);
+
+    const lunar = isMoonShot(shot.plan.kind);
+    this.moonFocus = lunar ? 1 : 0;
+    this.placeMoon();
+    setOpacity(this.axis, 0);
+    this.setRingOpacity(0);
+    if (this.moon) {
+      this.moonOpacity = lunar ? 1 : 0;
+      this.moon.visible = lunar;
+      this.moon.material.uniforms.opacity.value = this.moonOpacity;
+      this.moon.material.depthWrite = true;
+    }
+    this.advanceMeteor(now, lunar);
+  }
+
+  private advanceMeteor(now: number, lunar: boolean) {
+    if (
+      this.ambientOptions.meteors &&
+      !this.meteorPath &&
+      !this.reducedMotion &&
+      now > this.nextMeteorAt
+    ) {
+      // 月球上没有大气，看不到流星
+      if (lunar) this.scheduleMeteor();
+      else this.launchMeteor();
+    }
+    if (!this.meteor) return;
+    const path = this.meteorPath;
+    const t = path ? (now - path.startedAt) / 1000 / METEOR_SECONDS : 1;
+    this.meteor.visible = t < 1;
+    if (!path || t >= 1) {
+      this.meteorPath = null;
+      return;
+    }
+
+    // 位置按画面比例给，放到远处，这样会被地球挡住
+    const halfHeight =
+      METEOR_DEPTH * Math.tan((this.camera.fov / 2) * RADIANS);
+    const toCamera = ({ x, y }: Vector3) =>
+      new Vector3(
+        x * halfHeight * this.camera.aspect,
+        y * halfHeight,
+        -METEOR_DEPTH
+      );
+    const from = toCamera(path.from);
+    const to = toCamera(path.to);
+    const angle = Math.atan2(to.y - from.y, to.x - from.x);
+    this.meteor.position
+      .lerpVectors(from, to, t)
+      .applyMatrix4(this.camera.matrixWorld);
+    this.meteor.quaternion
+      .copy(this.camera.quaternion)
+      .multiply(
+        new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), angle)
+      );
+    this.meteor.scale.setScalar(halfHeight);
+    this.meteor.material.opacity = Math.sin(Math.PI * t) ** 0.7;
+  }
+
+  /** 锁屏时收起所有城市标记，只摆"到访城市"的标签 */
+  private updateAmbientLabel({ plan, label }: AmbientShot) {
+    for (const { element } of this.markers) element.style.visibility = 'hidden';
+    if (!label || !plan.target) return;
+    const { latitude, longitude } = plan.target;
+    const point = CoordinateUtils.latLngToVector3(latitude, longitude, 1);
+    const { x, y } = this.toScreen(point);
+    label.style.visibility = isOccluded(point, this.camera.position)
+      ? 'hidden'
+      : 'visible';
+    label.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
   }
 
   // ---------- 平面地图 ↔ 地球 ----------
@@ -537,7 +786,7 @@ export class GlobeScene {
 
   /** 按屏幕像素拖动，手指下的地表跟着手指走 */
   dragBy(dx: number, dy: number) {
-    if (this.morph < 1) return;
+    if (this.morph < 1 || this.ambient) return;
     this.settle();
     const degrees = this.degreesPerPixel();
     this.rotate(-dx * degrees, dy * degrees);
@@ -546,7 +795,7 @@ export class GlobeScene {
 
   /** 松手后按最后的速度（像素/毫秒）继续滑行一小段 */
   release(velocityX: number, velocityY: number) {
-    if (this.morph < 1) return;
+    if (this.morph < 1 || this.ambient) return;
     if (this.reducedMotion || Math.hypot(velocityX, velocityY) < 0.08) return;
     const degrees = this.degreesPerPixel();
     this.inertia = {
@@ -557,7 +806,7 @@ export class GlobeScene {
   }
 
   zoomBy(factor: number) {
-    if (this.morph < 1) return;
+    if (this.morph < 1 || this.ambient) return;
     this.flight = null;
     this.zoom = MathUtils.clamp(this.zoom * factor, MIN_ZOOM, MAX_ZOOM);
     if (this.zoom < DETAIL_ZOOM && this.mode !== 'moon') {
@@ -725,56 +974,61 @@ export class GlobeScene {
     return this.cloudAmount !== goal || (drifting && this.cloudAmount > 0);
   }
 
-  /** 月球不是必需的，加载失败就不显示 */
-  private async loadMoon() {
-    if (this.moonRequested) return;
-    this.moonRequested = true;
-    try {
-      const texture = await this.loadTexture(moonUrl, true);
-      if (this.disposed) {
-        texture.dispose();
-        return;
-      }
-      this.moon = new Mesh(
-        new SphereGeometry(MOON_RADIUS, 48, 32),
-        createMoonMaterial({ map: texture, slopes: null }, this.sunVector)
-      );
-      // 先于时刻环画，环才能正确地从它前面或后面经过
-      this.moon.renderOrder = 1;
-      this.scene.add(this.moon);
-      this.applySun();
-      if (this.mode === 'moon') void this.loadMoonDetail();
-      this.invalidate();
-    } catch {
-      // 没有月球也能用，重新打开开关时再试
-      this.moonRequested = false;
-    }
+  /** 月球不是必需的，加载失败就不显示；重新打开开关时再试 */
+  private loadMoon(): Promise<void> {
+    this.moonLoad ??= this.fetchMoon().catch(() => {
+      this.moonLoad = null;
+    });
+    return this.moonLoad;
   }
 
-  /** 凑近看时才需要的高清月面和地形 */
-  private async loadMoonDetail() {
-    if (!this.moon || this.moonDetailRequested) return;
-    this.moonDetailRequested = true;
-    try {
-      const [map, slopes] = await Promise.all([
-        this.loadTexture(moonDetailUrl, true),
-        this.loadTexture(moonSlopesUrl),
-      ]);
-      if (this.disposed || !this.moon) {
-        map.dispose();
-        slopes.dispose();
-        return;
-      }
-      const { uniforms } = this.moon.material;
-      (uniforms.map.value as Texture).dispose();
-      uniforms.map.value = map;
-      uniforms.slopes.value = slopes;
-      uniforms.relief.value = MOON_SLOPE_SCALE;
-      this.invalidate();
-    } catch {
-      // 继续用低清图，下次进入时重试
-      this.moonDetailRequested = false;
+  private async fetchMoon() {
+    const texture = await this.loadTexture(moonUrl, true);
+    if (this.disposed) {
+      texture.dispose();
+      return;
     }
+    this.moon = new Mesh(
+      new SphereGeometry(MOON_RADIUS, 48, 32),
+      createMoonMaterial({ map: texture, slopes: null }, this.sunVector)
+    );
+    // 先于时刻环画，环才能正确地从它前面或后面经过
+    this.moon.renderOrder = 1;
+    this.scene.add(this.moon);
+    this.applySun();
+    if (this.mode === 'moon') void this.loadMoonDetail();
+    this.invalidate();
+  }
+
+  /** 凑近看时才需要的高清月面和地形。失败时继续用低清图，下次进入再试 */
+  private loadMoonDetail(): Promise<void> {
+    if (!this.moon) return Promise.resolve();
+    this.moonDetailLoad ??= this.fetchMoonDetail().catch(() => {
+      this.moonDetailLoad = null;
+    });
+    return this.moonDetailLoad;
+  }
+
+  private async fetchMoonDetail() {
+    const [map, slopes] = await Promise.all([
+      this.loadTexture(moonDetailUrl, true),
+      this.loadTexture(moonSlopesUrl),
+    ]);
+    if (this.disposed || !this.moon) {
+      map.dispose();
+      slopes.dispose();
+      return;
+    }
+    const { uniforms } = this.moon.material;
+    (uniforms.map.value as Texture).dispose();
+    uniforms.map.value = map;
+    uniforms.slopes.value = slopes;
+    uniforms.relief.value = MOON_SLOPE_SCALE;
+    // 凑近时边缘不能露出棱角
+    this.moon.geometry.dispose();
+    this.moon.geometry = new SphereGeometry(MOON_RADIUS, 192, 128);
+    this.moonDetailed = true;
+    this.invalidate();
   }
 
   private async upgradeTexture(
@@ -835,6 +1089,14 @@ export class GlobeScene {
     this.frameHandle = null;
     if (this.disposed) return;
     const now = performance.now();
+    if (
+      this.ambient &&
+      this.ambientOptions.saver &&
+      now - this.lastFrameTime < SAVER_INTERVAL
+    ) {
+      this.frameHandle = requestAnimationFrame(this.renderFrame);
+      return;
+    }
     const elapsed = Math.min(100, now - this.lastFrameTime);
 
     const wasMorphing = this.morph !== this.morphTarget;
@@ -846,7 +1108,8 @@ export class GlobeScene {
     const changingMode = this.updateCamera(now);
 
     this.renderer.render(this.scene, this.camera);
-    this.updateMarkers();
+    if (this.ambient) this.updateAmbientLabel(this.ambient);
+    else this.updateMarkers();
     if (!changingMode && this.pendingMorph) this.pendingMorph();
 
     if (
@@ -855,7 +1118,8 @@ export class GlobeScene {
       cloudsMoving ||
       flying ||
       coasting ||
-      changingMode
+      changingMode ||
+      this.ambient
     ) {
       this.lastFrameTime = now;
       this.frameHandle = requestAnimationFrame(this.renderFrame);
@@ -901,7 +1165,10 @@ export class GlobeScene {
   }
 
   private applySun() {
-    const sun = this.displayedSun;
+    const sun = {
+      ...this.displayedSun,
+      longitude: this.displayedSun.longitude + this.sunSpin,
+    };
     this.sunVector.copy(sunDirection(sun));
     this.sun.position.copy(this.sunVector).multiplyScalar(80);
     this.hourRing.rotation.y = sun.longitude * RADIANS;
@@ -1025,6 +1292,10 @@ export class GlobeScene {
 
   /** 返回是否还在切换视角 */
   private updateCamera(now: number): boolean {
+    if (this.ambient) {
+      this.updateAmbientCamera(this.ambient, now);
+      return false;
+    }
     const frame = this.currentFrame();
     if (this.morph < 1) {
       this.updateMorphCamera(frame);

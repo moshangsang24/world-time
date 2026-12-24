@@ -3,6 +3,10 @@ import { useVisualizationStore } from '@store/visualizationStore';
 
 /** 多久没有操作就淡出控件（毫秒） */
 const IDLE_DELAY = 3500;
+/** 鼠标累计移动这么多像素才算操作，桌子震一下不会退出锁屏 */
+const WAKE_DISTANCE = 8;
+/** 刚点完“进入锁屏”，手还没离开鼠标 */
+const LOCK_GRACE = 1200;
 
 // 旧版 Safari 只有带前缀的接口
 type FullscreenRoot = HTMLElement & {
@@ -18,6 +22,22 @@ const fullscreenElement = () =>
   (document as FullscreenDocument).webkitFullscreenElement ??
   null;
 
+const requestFullscreen = async () => {
+  const root = document.documentElement as FullscreenRoot;
+  try {
+    if (root.requestFullscreen) await root.requestFullscreen();
+    else await root.webkitRequestFullscreen?.();
+  } catch {
+    // 浏览器拒绝全屏时仍保留沉浸布局
+  }
+};
+
+/** 直接进入锁屏。要在点击事件里调用，否则浏览器不允许全屏 */
+export const enterLock = () => {
+  useVisualizationStore.getState().requestLock();
+  void requestFullscreen();
+};
+
 /**
  * 沉浸模式：收起顶栏和侧栏，能全屏就同时全屏（iPhone 等不支持时只收起界面），
  * 静止几秒后淡出控件，并尽量保持屏幕常亮。只应在一处调用。
@@ -29,13 +49,7 @@ export const useImmersive = () => {
 
   const enter = useCallback(async () => {
     setImmersive(true);
-    const root = document.documentElement as FullscreenRoot;
-    try {
-      if (root.requestFullscreen) await root.requestFullscreen();
-      else await root.webkitRequestFullscreen?.();
-    } catch {
-      // 浏览器拒绝全屏时仍保留沉浸布局
-    }
+    await requestFullscreen();
   }, [setImmersive]);
 
   const exit = useCallback(async () => {
@@ -98,16 +112,46 @@ export const useImmersive = () => {
     if (!immersive) return;
 
     let timer = 0;
-    const wake = () => {
+    let graceUntil = 0;
+    let moved = 0;
+    let last: { x: number; y: number } | null = null;
+
+    const restart = () => {
       clearTimeout(timer);
-      if (useVisualizationStore.getState().idle) setIdle(false);
+      moved = 0;
       timer = window.setTimeout(() => setIdle(true), IDLE_DELAY);
+    };
+    const wake = (event: Event) => {
+      const { idle, ambient } = useVisualizationStore.getState();
+      if (event.type === 'pointermove') {
+        // 页面布局变化时，浏览器会在鼠标没动的情况下补发 pointermove
+        const { screenX: x, screenY: y } = event as PointerEvent;
+        const distance = last ? Math.hypot(x - last.x, y - last.y) : 0;
+        last = { x, y };
+        if (distance === 0) return;
+        if (idle) {
+          if (performance.now() < graceUntil) return;
+          moved += distance;
+          if (moved < WAKE_DISTANCE) return;
+        }
+      }
+      // 唤醒锁屏的那一下只用来唤醒，不顺带改时间。F 和 Esc 照常退出全屏
+      if (ambient && idle) {
+        const code = (event as KeyboardEvent).code;
+        if (code !== 'KeyF' && code !== 'Escape') event.stopPropagation();
+      }
+      if (idle) setIdle(false);
+      restart();
     };
     const events = ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const;
     events.forEach(name =>
       window.addEventListener(name, wake, { capture: true, passive: true })
     );
-    wake();
+    if (useVisualizationStore.getState().idle) {
+      graceUntil = performance.now() + LOCK_GRACE;
+    } else {
+      restart();
+    }
     return () => {
       clearTimeout(timer);
       events.forEach(name =>

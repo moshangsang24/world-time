@@ -7,6 +7,7 @@ import { TimeCalculator } from '@utils/timeCalculations';
 
 interface SettingsPanelProps {
   onClose: () => void;
+  onOpenAmbient: () => void;
 }
 
 interface SegmentedProps<T extends string> {
@@ -87,7 +88,10 @@ const Row: React.FC<{
   </div>
 );
 
-export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onClose }) => {
+export const SettingsPanel: React.FC<SettingsPanelProps> = ({
+  onClose,
+  onOpenAmbient,
+}) => {
   const cities = useTimeStore(state => state.cities);
   const baseZone = useTimeStore(state => state.baseZone);
   const baseCityId = useTimeStore(state => state.baseCityId);
@@ -223,6 +227,20 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onClose }) => {
             description="打开后才加载：月亮的位置和月相，以及“看月亮”“从月亮看”两个 3D 视角。"
           >
             <Switch label="月亮" checked={showMoon} onChange={setShowMoon} />
+          </Row>
+
+          <Row
+            title="锁屏"
+            description="全屏后几秒不操作就开始放：地球和月亮的镜头、时钟样式、色调都可以自己配。"
+          >
+            <button
+              type="button"
+              onClick={onOpenAmbient}
+              className="px-3 py-1.5 rounded-lg text-sm bg-gray-100 text-gray-900 hover:bg-gray-200
+                         dark:bg-gray-700 dark:text-white dark:hover:bg-gray-600 transition-colors"
+            >
+              设置锁屏…
+            </button>
           </Row>
 
           <Row title="城市卡片样式">
