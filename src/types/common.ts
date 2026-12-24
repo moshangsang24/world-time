@@ -1,3 +1,5 @@
+import type { ComparePick } from '@components/time/timeline/comparePick';
+
 export interface AppSettings {
   // 语言设置
   language: 'zh' | 'en';
@@ -28,6 +30,7 @@ export interface AppSettings {
   // 时间控制条
   showYearBand: boolean; // 展开全年昼长
   compareCities: boolean; // 每个城市一行天色带
+  comparePick: ComparePick | null; // 对比哪几个城市，null 为全部
   playbackSpeed: number; // 播放速度（分钟 / 秒）
   moonPlaybackSpeed: number; // 看月亮时的播放速度（分钟 / 秒）
 

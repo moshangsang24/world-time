@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { AppSettings, UserPreferences } from '@/types/common';
+import {
+  sanitizePick,
+  type ComparePick,
+} from '@components/time/timeline/comparePick';
 import { APP_CONFIG, TIME_CONSTANTS } from '@data/constants';
 
 interface SettingsActions {
@@ -19,6 +23,7 @@ interface SettingsActions {
   setShowClouds: (show: boolean) => void;
   setShowYearBand: (show: boolean) => void;
   setCompareCities: (compare: boolean) => void;
+  setComparePick: (pick: ComparePick | null) => void;
   setPlaybackSpeed: (minutesPerSecond: number) => void;
   setMoonPlaybackSpeed: (minutesPerSecond: number) => void;
   
@@ -51,6 +56,7 @@ const defaultSettings: AppSettings = {
   showClouds: true,
   showYearBand: false,
   compareCities: false,
+  comparePick: null,
   playbackSpeed: TIME_CONSTANTS.PLAYBACK_MINUTES_PER_SECOND,
   moonPlaybackSpeed: TIME_CONSTANTS.MINUTES_PER_DAY,
   preferredView: '3d',
@@ -127,6 +133,10 @@ export const useSettingsStore = create<SettingsStore>()(
         set({ compareCities: compare });
       },
 
+      setComparePick: (pick: ComparePick | null) => {
+        set({ comparePick: pick });
+      },
+
       setPlaybackSpeed: (minutesPerSecond: number) => {
         set({ playbackSpeed: minutesPerSecond });
       },
@@ -174,6 +184,14 @@ export const useSettingsStore = create<SettingsStore>()(
     {
       name: 'world-time-settings',
       version: 1,
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<SettingsStore>;
+        return {
+          ...current,
+          ...saved,
+          comparePick: sanitizePick(saved.comparePick),
+        };
+      },
       
       // 迁移函数（版本升级时使用）
       migrate: (persistedState: any, version: number) => {

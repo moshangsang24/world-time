@@ -64,7 +64,7 @@ main.tsx → App → MainLayout
   - 指针固定在正中，拖的是带子（`useTapeDrag`），所以向左拖时间前进；可见范围由 `visibleHours(width)` 决定。
   - 天色由太阳高度角算出（`skyColor.ts`），高度角用 `sampleAltitudes` 批量取样（两端精确、中间插值），不要逐点调用 `calculateSunPosition`。
   - **看月亮（`globeMode === 'moon'`）时整条换成按月**：`MoonTape`（每格一天）、`MoonYear`，移动用 `timeStore.moveToTime`，播放用 `startPlayback(速度, 'month')`，滚轮 / 键盘步长在 `useScrollControl` 里切换。时刻本身不变，只换刻度。
-  - 展开 / 对比 / 播放速度存在 `settingsStore`（`showYearBand`、`compareCities`、`playbackSpeed`）。
+  - 展开 / 对比 / 播放速度存在 `settingsStore`（`showYearBand`、`compareCities`、`playbackSpeed`）。对比哪几个城市是 `comparePick`（`null` 为全部），增删和排序的规则在 `comparePick.ts`（纯函数，有测试）。
   - 自身要滚动的区域加 `data-native-scroll`，否则滚轮会被拿去调时间。
 - **2D ↔ 3D 变形**：
   - 挂载时机在 `useViewTransition.ts`：切换期间地图和地球同时挂载，地球画出重合的第一帧后才隐藏地图。
